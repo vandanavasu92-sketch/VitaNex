@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# VitaNex generated synthetic datasets and temporary test outputs
+data/generated/
+data/test_output/
