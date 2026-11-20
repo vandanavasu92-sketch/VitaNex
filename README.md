@@ -6,12 +6,9 @@ VitaNex is a remote patient-monitoring application designed to help patients rec
 
 ## Project status
 
-The repository is being assembled by the three team members. **The SQL currently checked in for Phase 2 is Member 1's contribution only**, not the complete database installation. Please do not attempt to initialize a fresh database using only these files.
-
 - **Phase 1:** Local development environment and GitHub repository setup.
-- **Phase 2 — Member 1:** Core user, device, and monitoring tables; associated integrity index, triggers, and access controls.
-- **Phase 2 — Members 2 and 3:** Reading-related and clinical-workflow SQL will be integrated separately.
-- **Later phases:** Synthetic data loading, access-control validation, backend APIs, frontend, testing, and public deployment.
+- **Phase 2:** Verified on PostgreSQL 14.8. A fresh install created all 22 tables. The clinical workflow suite passed 64 checks, and the full integration suite passed 62 checks, with zero failures in both suites.
+- **Phase 3:** Synthetic monitoring data generation is available. Loading these CSVs depends on shared patient, clinician, and device data.
 
 ## Development tools
 
@@ -23,9 +20,9 @@ The repository is being assembled by the three team members. **The SQL currently
 
 Each member runs a **separate local PostgreSQL database**. GitHub stores the project code, not the running database or its Docker volume.
 
-## Phase 1 — Local environment setup (all team members)
+## Local environment setup
 
-**Goal:** Each person can clone the code, start their own PostgreSQL instance, connect from VS Code, and run the **integrated** SQL setup when all three members' Phase 2 code has been merged. You do **not** need to write SQL inside Docker; Docker runs PostgreSQL, while VS Code stores and edits the project files.
+Clone the repository, start PostgreSQL, and initialize a fresh database using the setup script.
 
 ### Step 1. Install and check development tools
 
@@ -122,23 +119,48 @@ Use these local connection settings, changing them to match your Docker configur
 
 Run `SELECT current_database(), version();` to verify that the query editor is connected to the correct database. The VS Code SQL **Run All** notebook button may require a SQL kernel; a kernel is **not required** to execute project scripts from the terminal.
 
-### Step 7. Run SQL files from the project (after Phase 2 integration)
+### Step 7. Initialize the schema
 
-From the **VitaNex project root** in PowerShell, the pattern used on the initial development machine was:
+Run from the VitaNex repository root in PowerShell. Set `$container` to the container name shown by `docker ps`. Run schema setup once for a fresh `vitanex` database.
 
 ```powershell
-Get-Content -Raw "database/schema/01_create_tables.sql" | docker exec -i vitanex_postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex
+$container = "vitanex_postgres"
+docker exec $container mkdir -p /tmp/vitanex-phase2
+docker cp database/. "${container}:/tmp/vitanex-phase2/"
+docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex -f /tmp/vitanex-phase2/setup_database.sql
 ```
 
-Replace the container name with your own; the original developer used `rutgers_postgresql`. `-v ON_ERROR_STOP=1` stops execution when PostgreSQL encounters an error.
+If `psql` is installed locally and your container uses the example host port, you can run:
 
-**Do not run the Member 1-only `01_create_tables.sql` on an empty database yet.** It references Member 2's `vital_type` table through `monitoring_schedule`. When all members' SQL is merged and the creation order has been fixed, run **tables → required integrity indexes → triggers → roles/RLS → reference seed → verification**, using the agreed integrated script paths. The SQL files are not designed to be re-run on an already initialized database without a migration/reset plan.
+```powershell
+psql -X -v ON_ERROR_STOP=1 -h localhost -p 5401 -U postgres -d vitanex -f database/setup_database.sql
+```
 
-### Step 8. Confirm reproducibility and protect local configuration
+### Step 8. Run the Phase 2 verification suites
 
-After integration, a teammate should be able to clone the repository, create an empty `vitanex` database, execute the documented scripts, and run the shared verification tests. The original development database reported **22 tables, 45 foreign keys, 86 CHECK constraints, 43 indexes, 25 custom triggers, and 24 RLS policies**; those are **baseline counts from the complete local version**, not expected counts from Member 1's partial files.
+Use a separate fresh database for each suite. The commands below use the container and setup files from Step 7. Run each command after the previous one succeeds.
 
-Do not commit `.env`, passwords, database volumes, local PostgreSQL dumps, or generated patient data. If a `.env.example` is later added, it should contain **placeholders only**. The large synthetic data loader is a **later phase**, not part of Phase 1.
+**Clinical workflow suite**
+
+```powershell
+docker exec $container createdb -U postgres vitanex_test
+docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f /tmp/vitanex-phase2/setup_database.sql
+docker cp tests/database/test_clinical_workflows.sql "${container}:/tmp/test_clinical_workflows.sql"
+docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f /tmp/test_clinical_workflows.sql
+```
+
+The verified result was **64 passed, 0 failed**. This suite leaves sample rows in its test database.
+
+**Full integration suite**
+
+```powershell
+docker exec $container createdb -U postgres vitanex_full_test
+docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_full_test -f /tmp/vitanex-phase2/setup_database.sql
+docker cp tests/database/phase2_full_integration_test.sql "${container}:/tmp/phase2_full_integration_test.sql"
+docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_full_test -f /tmp/phase2_full_integration_test.sql
+```
+
+The verified result was **62 passed, 0 failed**. The expected final `ROLLBACK` removes the test fixture rows.
 
 ### Troubleshooting
 
@@ -149,33 +171,32 @@ Do not commit `.env`, passwords, database volumes, local PostgreSQL dumps, or ge
 | `container not found` | Use the actual name from `docker ps -a` |
 | `database "vitanex" does not exist` | Connect to `postgres`, list databases, and create `vitanex` once |
 | `relation already exists` | You are running initialization SQL on an existing schema; do not drop tables casually |
-| `relation "vital_type" does not exist` | The Member 1-only script is not a standalone setup; wait for Member 2 integration |
 | SQL red squiggles about `IDENTITY` | Make sure the editor uses PostgreSQL, not the MSSQL extension |
 | Notebook says kernel missing | Use the PowerShell + `docker exec ... psql` command instead |
 
-## Phase 2 — Member 1 SQL contribution
+## Database layout
 
-| File | Included work |
+| Path | Purpose |
 | --- | --- |
-| `database/schema/01_create_tables.sql` | `clinician`, `patient`, `user_account`, `device`, `device_status_history`, `monitoring_plan`, `monitoring_schedule` |
-| `database/indexes/02_integrity_indexes.sql` | Unique partial index enforcing at most one active monitoring plan per patient |
-| `database/constraints/03_integrity_triggers.sql` | Member 1's patient DOB, clinician/plan, device, and account-email integrity triggers and their functions |
-| `database/security/04_roles_rls.sql` | Member 1's authentication role grants, helper functions, and row-level security policies |
+| `database/setup_database.sql` | PostgreSQL setup entry point, run with `psql` |
+| `database/schema/` | Core, vital reading, monitoring schedule, and clinical table definitions |
+| `database/indexes/` | Core and clinical integrity indexes |
+| `database/constraints/` | Core, vital reading, and clinical integrity functions and triggers |
+| `database/security/` | Role, grant, and row-level security definitions |
+| `tests/database/test_clinical_workflows.sql` | Clinical workflow and access-control tests |
+| `tests/database/phase2_full_integration_test.sql` | Schema, integrity, and role-based access checks across the database |
 
-### Integration dependencies and execution order
+Setup creates tables in dependency order, then installs indexes, integrity functions and triggers, and role policies. The schema script for vital readings seeds the nine measurement types.
 
-The `monitoring_schedule` table has a foreign key to `vital_type`, which belongs to Member 2. **Do not remove that foreign key.** The team must integrate the SQL in an order that creates the referenced tables before dependent tables (for example, create Member 1's core tables, then `vital_type`, then `monitoring_schedule`).
+## Synthetic monitoring data
 
-After the full set of 22 tables is integrated, the combined database setup should follow this logical order:
+From the repository root, generate the eight monitoring CSVs:
 
-1. Create all tables in foreign-key dependency order.
-2. Create required uniqueness/integrity indexes.
-3. Create integrity functions and triggers.
-4. Create roles, grants, and RLS policies.
-5. Insert shared `vital_type` reference records **once**, using Member 2's seed script.
-6. Run structural and functional tests before loading the large synthetic dataset.
+```powershell
+python -c "from data.generators.generate_dataset import generate_dataset; print(generate_dataset())"
+```
 
-The filenames are retained from the shared project, but **the Member 1-only contents are not a standalone runnable full-schema setup**. Running them against an existing populated database may cause duplicate-object errors. Use a separate empty test database for the integrated installation test; do not drop tables or data from an existing working database.
+The output is written to `data/generated/`. The generator currently assumes patient IDs 1–3,000 belong to clinician ID 1 and uses an empty device list. Reconcile those assumptions with the shared master data before loading these CSVs.
 
 ## Security and configuration
 
@@ -186,14 +207,7 @@ The filenames are retained from the shared project, but **the Member 1-only cont
 
 ## Collaboration
 
-Each member contributes their assigned Phase 2 SQL on a separate branch and opens a pull request for review. The shared `main` branch should contain an integrated, tested schema once all contributions are merged.
-
-For the current Member 1 branch, review the staged changes before committing:
-
-```bash
-git status
-git diff --cached --stat
-```
+Use feature branches and pull requests for changes to shared database scripts and data pipelines.
 
 ## Delivery targets
 

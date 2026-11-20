@@ -1,0 +1,16 @@
+\set ON_ERROR_STOP on
+
+\ir schema/01_core_tables.sql
+\ir schema/02_vital_readings.sql
+\ir schema/03_monitoring_schedule.sql
+\ir schema/04_clinical_tables.sql
+
+\ir indexes/01_core_indexes.sql
+\ir indexes/02_clinical_indexes.sql
+
+\ir constraints/01_core_integrity.sql
+\ir constraints/02_vital_reading_integrity.sql
+\ir constraints/03_clinical_integrity.sql
+
+\ir security/01_core_roles_rls.sql
+\ir security/02_clinical_roles_rls.sql
