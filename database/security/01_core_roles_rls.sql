@@ -19,12 +19,31 @@ GRANT USAGE ON SCHEMA public TO vitanex_patient,vitanex_clinician,vitanex_auth,v
 GRANT SELECT,INSERT,UPDATE ON user_account TO vitanex_auth;
 GRANT USAGE,SELECT ON SEQUENCE user_account_user_id_seq TO vitanex_auth;
 
-CREATE OR REPLACE FUNCTION vitanex_patient_identity() RETURNS bigint
+
+-- Resolve identities only for the corresponding active database role.
+-- Prevent conflicting session identities from expanding record access.
+
+CREATE OR REPLACE FUNCTION vitanex_patient_identity()
+RETURNS bigint
 LANGUAGE sql STABLE SET search_path=public AS $$
- SELECT NULLIF(current_setting('app.patient_id',true),'')::bigint $$;
-CREATE OR REPLACE FUNCTION vitanex_clinician_identity() RETURNS bigint
+    SELECT CASE
+        WHEN current_setting('role') = 'vitanex_patient'
+        THEN NULLIF(current_setting('app.patient_id', true), '')::bigint
+        ELSE NULL
+    END
+$$;
+
+CREATE OR REPLACE FUNCTION vitanex_clinician_identity()
+RETURNS bigint
 LANGUAGE sql STABLE SET search_path=public AS $$
- SELECT NULLIF(current_setting('app.clinician_id',true),'')::bigint $$;
+    SELECT CASE
+        WHEN current_setting('role') = 'vitanex_clinician'
+        THEN NULLIF(current_setting('app.clinician_id', true), '')::bigint
+        ELSE NULL
+    END
+$$;
+
+
 CREATE OR REPLACE FUNCTION vitanex_is_assigned(pid bigint) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$
  SELECT EXISTS (SELECT 1 FROM patient p

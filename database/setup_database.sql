@@ -15,3 +15,4 @@
 \ir security/01_core_roles_rls.sql
 \ir security/02_clinical_roles_rls.sql
 \ir security/03_api_role.sql
+\ir security/04_vital_roles_rls.sql
