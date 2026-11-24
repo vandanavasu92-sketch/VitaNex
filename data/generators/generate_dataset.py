@@ -89,7 +89,7 @@ def prepare_monitoring_data():
     the additional observation day.
     """
     patients = [
-        {"patient_id": i, "clinician_id": 1}
+        {"patient_id": i, "clinician_id": 1 + (i - 1) % 60}
         for i in range(1, PATIENT_COUNT + 1)
     ]
 
@@ -101,11 +101,16 @@ def prepare_monitoring_data():
     for plan_id, plan in enumerate(plans, 1):
         plan["plan_id"] = plan_id
 
+    from data.generators.core_data import generate_core_data
+
+    core = generate_core_data()
+
     schedules = generate_monitoring_schedules(
         plans,
-        devices=[],
+        devices=core["device"],
         seed=SEED,
     )
+
 
     plan_lookup = {
         plan["plan_id"]: plan
