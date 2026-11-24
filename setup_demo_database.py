@@ -38,17 +38,20 @@ def main():
 
     if (args.start_date is None) != (args.end_date is None):
         parser.error("pass --start-date and --end-date together")
-    generator = [sys.executable, "-m", "data.generators.generate_phase3"]
     if args.start_date is not None:
-        if args.start_date > args.end_date:
-            parser.error("--start-date must be on or before --end-date")
-        generator.extend([
-            "--start-date", args.start_date.isoformat(),
-            "--end-date", args.end_date.isoformat(),
-        ])
+        parser.error("Custom observation dates are not currently supported.")
+
+    generators = [
+        [sys.executable, "-m", "data.generators.core_data"],
+        [
+            sys.executable,
+            "-c",
+            "from data.generators.generate_dataset import generate_dataset; print(generate_dataset())",
+        ],
+    ]
 
     root = Path(__file__).resolve().parent
-    loader = root / "data/loaders/load_phase3.sql"
+    loader = root / "data/loaders/load_demo_data.sql"
     for source in (root / "database/setup_database.sql", loader):
         if not source.is_file():
             parser.error(f"missing {source.relative_to(root)}. Use a checkout containing the database schema and demo data loader.")
@@ -58,7 +61,8 @@ def main():
     try:
         subprocess.run(["docker", "exec", container, "pg_isready", "-U", args.db_user], check=True)
         print("Generating synthetic demo data...", flush=True)
-        subprocess.run(generator, cwd=root, check=True)
+        for generator in generators:
+            subprocess.run(generator, cwd=root, check=True)
 
         staging = subprocess.check_output(
             ["docker", "exec", container, "mktemp", "-d", "/tmp/vitanex-demo.XXXXXXXX"],
@@ -73,7 +77,7 @@ def main():
             for source, destination in (
                 (str(root / "database") + "/.", f"{staging}/database/"),
                 (str(root / "data/generated") + "/.", f"{staging}/data/generated/"),
-                (str(loader), f"{staging}/load_phase3.sql"),
+                (str(loader), f"{staging}/load_demo_data.sql"),
             ):
                 subprocess.run(["docker", "cp", source, f"{container}:{destination}"], check=True)
 
@@ -88,7 +92,7 @@ def main():
             )
             print("Loading the demo CSVs...", flush=True)
             subprocess.run(
-                ["docker", "exec", "-w", staging, container, *psql, "-f", "load_phase3.sql"],
+                ["docker", "exec", "-w", staging, container, *psql, "-v", "clinician_has_specialty=off", "-f", "load_demo_data.sql"],
                 check=True,
             )
         finally:
