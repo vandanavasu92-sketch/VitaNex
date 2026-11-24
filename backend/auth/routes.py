@@ -1,3 +1,4 @@
+
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -18,16 +19,15 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/login")
-def patient_login(credentials: LoginRequest):
+def login(credentials: LoginRequest):
     with get_api_connection() as conn:
         with conn.transaction():
             with conn.cursor() as cursor:
                 cursor.execute("SET LOCAL ROLE vitanex_auth")
-
                 cursor.execute(
                     """
-                    SELECT user_id, patient_id, password_hash,
-                        role, account_status
+                    SELECT user_id, patient_id, clinician_id,
+                           password_hash, role, account_status
                     FROM public.user_account
                     WHERE email = %s
                     """,
@@ -46,16 +46,30 @@ def patient_login(credentials: LoginRequest):
 
     user_id = account["user_id"]
     patient_id = account["patient_id"]
+    clinician_id = account["clinician_id"]
     stored_hash = account["password_hash"]
     role = account["role"]
     account_status = account["account_status"]
-    if role != "PATIENT" or account_status != "ACTIVE":
+
+    if role not in ("PATIENT", "CLINICIAN"):
         raise invalid_login
-    if patient_id is None or not stored_hash or not stored_hash.startswith("$argon2"):
+
+    if account_status != "ACTIVE":
+        raise invalid_login
+
+    if role == "PATIENT" and patient_id is None:
+        raise invalid_login
+
+    if role == "CLINICIAN" and clinician_id is None:
+        raise invalid_login
+
+    if not stored_hash or not stored_hash.startswith("$argon2"):
         raise invalid_login
 
     try:
-        valid_password = password_hasher.verify(credentials.password, stored_hash)
+        valid_password = password_hasher.verify(
+            credentials.password, stored_hash
+        )
     except Exception as exc:
         raise invalid_login from exc
 
@@ -65,9 +79,26 @@ def patient_login(credentials: LoginRequest):
     expires_at = datetime.now(timezone.utc) + timedelta(
         minutes=int(os.environ["JWT_EXPIRE_MINUTES"])
     )
+
     token = jwt.encode(
-        {"sub": str(user_id), "role": "PATIENT", "exp": expires_at},
+        {
+            "sub": str(user_id),
+            "role": role,
+            "exp": expires_at,
+        },
         os.environ["JWT_SECRET_KEY"],
         algorithm=os.environ["JWT_ALGORITHM"],
     )
-    return {"access_token": token, "token_type": "bearer", "patient_id": patient_id}
+
+    response = {
+        "access_token": token,
+        "token_type": "bearer",
+        "role": role,
+    }
+
+    if role == "PATIENT":
+        response["patient_id"] = patient_id
+    else:
+        response["clinician_id"] = clinician_id
+
+    return response
