@@ -71,6 +71,7 @@ def generate_monitoring_schedules(plans, devices, seed=42):
     devices: dictionaries with device_id and patient_id.
     """
     rng = random.Random(seed)
+    device_rng = random.Random(seed + 1)
     schedules = []
 
 
@@ -130,12 +131,12 @@ def generate_monitoring_schedules(plans, devices, seed=42):
 
             # Use manual entry when no compatible device is available.
             if compatible_device_ids:
-                expected_source = rng.choice(["DEVICE", "MANUAL"])
+                expected_source = device_rng.choice(["DEVICE", "MANUAL"])
             else:
                 expected_source = "MANUAL"
 
             device_id = (
-                rng.choice(compatible_device_ids)
+                device_rng.choice(compatible_device_ids)
                 if expected_source == "DEVICE"
                 else None
             )
