@@ -1,9 +1,10 @@
+import base64
+import binascii
 from datetime import datetime, timezone
 
 import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg.types.json import Jsonb
-
-from fastapi import APIRouter, Depends, HTTPException, status
 
 from backend.auth.security import get_current_patient
 from backend.db.connection import get_api_connection
@@ -36,6 +37,46 @@ def set_patient_context(cur, patient_id: int) -> None:
     cur.execute(
         "SELECT set_config('app.clinician_id', '', true)"
     )
+
+def encode_history_cursor(recorded_at: datetime, reading_id: int) -> str:
+    """Encode a vital reading's ordering keys as a pagination cursor."""
+
+    timestamp = recorded_at.astimezone(timezone.utc).isoformat()
+    payload = f"{timestamp}|{reading_id}"
+
+    return base64.urlsafe_b64encode(
+        payload.encode("ascii")
+    ).decode("ascii")
+
+
+def decode_history_cursor(cursor: str) -> tuple[datetime, int]:
+    """Decode and validate a vital-history pagination cursor."""
+
+    try:
+        decoded = base64.b64decode(
+            cursor.encode("ascii"),
+            altchars=b"-_",
+            validate=True,
+        ).decode("ascii")
+
+        timestamp_text, reading_id_text = decoded.rsplit("|", 1)
+
+        recorded_at = datetime.fromisoformat(timestamp_text)
+        reading_id = int(reading_id_text)
+
+        if recorded_at.utcoffset() is None:
+            raise ValueError("Timestamp must include a timezone")
+
+        if not 1 <= reading_id <= 9223372036854775807:
+            raise ValueError("Reading ID is outside the bigint range")
+
+        return recorded_at.astimezone(timezone.utc), reading_id
+
+    except (ValueError, OverflowError, UnicodeError, binascii.Error):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid history cursor",
+        ) from None
 
 def validate_recorded_at(recorded_at: datetime) -> datetime:
     """Validate the measurement timestamp and return its received time."""
@@ -306,4 +347,82 @@ def create_vital_reading(
     return {
         "reading_id": reading_id,
         "message": "Vital reading created successfully",
+    }
+
+@router.get("")
+def get_vital_reading_history(
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=256),
+    patient_id: int = Depends(get_current_patient),
+):
+    """Return the authenticated patient's vital history, newest first."""
+
+    cursor_condition = ""
+    params = [patient_id]
+
+    if cursor is not None:
+        cursor_time, cursor_id = decode_history_cursor(cursor)
+        cursor_condition = """
+            AND (vr.recorded_at, vr.reading_id) < (%s, %s)
+        """
+        params.extend([cursor_time, cursor_id])
+
+    params.append(limit + 1)
+
+    with get_api_connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                set_patient_context(cur, patient_id)
+
+                cur.execute(
+                    f"""
+                    SELECT
+                        vr.reading_id,
+                        vr.vital_type_id,
+                        vt.vital_name,
+                        vt.canonical_unit,
+                        vr.numeric_value,
+                        vr.raw_value,
+                        bp.systolic,
+                        bp.diastolic,
+                        st.total_steps,
+                        st.completeness_status,
+                        sl.duration_minutes,
+                        vr.recorded_at,
+                        vr.source,
+                        vr.quality_status
+                    FROM public.vital_reading AS vr
+                    JOIN public.vital_type AS vt
+                        ON vt.vital_type_id = vr.vital_type_id
+                    LEFT JOIN public.blood_pressure_detail AS bp
+                        ON bp.reading_id = vr.reading_id
+                    LEFT JOIN public.step_aggregate AS st
+                        ON st.reading_id = vr.reading_id
+                    LEFT JOIN public.sleep_session AS sl
+                        ON sl.reading_id = vr.reading_id
+                    WHERE vr.patient_id = %s
+                        {cursor_condition}
+                    ORDER BY vr.recorded_at DESC, vr.reading_id DESC
+                    LIMIT %s
+                    """,
+                    params,
+                )
+
+                rows = cur.fetchall()
+
+    has_more = len(rows) > limit
+    items = rows[:limit]
+    next_cursor = None
+
+    if has_more:
+        last = items[-1]
+        next_cursor = encode_history_cursor(
+            last["recorded_at"],
+            last["reading_id"],
+        )
+
+    return {
+        "items": items,
+        "has_more": has_more,
+        "next_cursor": next_cursor,
     }
