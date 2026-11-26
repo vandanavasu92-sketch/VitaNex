@@ -353,20 +353,55 @@ def create_vital_reading(
 def get_vital_reading_history(
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=256),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    recorded_from: datetime | None = Query(default=None),
+    recorded_to: datetime | None = Query(default=None),
     patient_id: int = Depends(get_current_patient),
 ):
     """Return the authenticated patient's vital history, newest first."""
 
-    cursor_condition = ""
+    for name, value in (
+        ("recorded_from", recorded_from),
+        ("recorded_to", recorded_to),
+    ):
+        if value is not None and value.utcoffset() is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{name} must include a timezone",
+            )
+
+    if (
+        recorded_from is not None
+        and recorded_to is not None
+        and recorded_from >= recorded_to
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="recorded_from must be earlier than recorded_to",
+        )
+    conditions = ["vr.patient_id = %s"]
     params = [patient_id]
+
+    if vital_type_id is not None:
+        conditions.append("vr.vital_type_id = %s")
+        params.append(vital_type_id)
+
+    if recorded_from is not None:
+        conditions.append("vr.recorded_at >= %s")
+        params.append(recorded_from)
+
+    if recorded_to is not None:
+        conditions.append("vr.recorded_at < %s")
+        params.append(recorded_to)
 
     if cursor is not None:
         cursor_time, cursor_id = decode_history_cursor(cursor)
-        cursor_condition = """
-            AND (vr.recorded_at, vr.reading_id) < (%s, %s)
-        """
+        conditions.append(
+            "(vr.recorded_at, vr.reading_id) < (%s, %s)"
+        )
         params.extend([cursor_time, cursor_id])
 
+    where_clause = " AND ".join(conditions)
     params.append(limit + 1)
 
     with get_api_connection() as conn:
@@ -400,8 +435,7 @@ def get_vital_reading_history(
                         ON st.reading_id = vr.reading_id
                     LEFT JOIN public.sleep_session AS sl
                         ON sl.reading_id = vr.reading_id
-                    WHERE vr.patient_id = %s
-                        {cursor_condition}
+                    WHERE {where_clause}
                     ORDER BY vr.recorded_at DESC, vr.reading_id DESC
                     LIMIT %s
                     """,
