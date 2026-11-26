@@ -460,3 +460,90 @@ def get_vital_reading_history(
         "has_more": has_more,
         "next_cursor": next_cursor,
     }
+
+
+@router.get(
+    "/{reading_id}",
+    responses={
+        404: {"description": "Vital reading not found"},
+    },
+)
+def get_vital_reading(
+    reading_id: int,
+    patient_id: int = Depends(get_current_patient),
+):
+    """Return one vital reading belonging to the authenticated patient."""
+
+    if not 1 <= reading_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vital reading not found",
+        )
+
+    with get_api_connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                set_patient_context(cur, patient_id)
+
+                cur.execute(
+                    """
+                    SELECT
+                        vr.reading_id,
+                        vr.vital_type_id,
+                        vt.vital_name,
+                        vt.canonical_unit,
+                        vr.device_id,
+                        vr.numeric_value,
+                        vr.raw_value,
+                        vr.original_unit,
+                        vr.recorded_at,
+                        vr.received_at,
+                        vr.source,
+                        vr.quality_status,
+                        bp.systolic,
+                        bp.diastolic,
+                        st.activity_date,
+                        st.total_steps,
+                        st.completeness_status,
+                        st.activity_type,
+                        sl.sleep_start,
+                        sl.sleep_end,
+                        sl.duration_minutes,
+                        sl.session_type,
+                        sl.interruption_details
+                    FROM public.vital_reading AS vr
+                    JOIN public.vital_type AS vt
+                        ON vt.vital_type_id = vr.vital_type_id
+                    LEFT JOIN public.blood_pressure_detail AS bp
+                        ON bp.reading_id = vr.reading_id
+                    LEFT JOIN public.step_aggregate AS st
+                        ON st.reading_id = vr.reading_id
+                    LEFT JOIN public.sleep_session AS sl
+                        ON sl.reading_id = vr.reading_id
+                    WHERE vr.patient_id = %s
+                        AND vr.reading_id = %s
+                    """,
+                    (patient_id, reading_id),
+                )
+
+                reading = cur.fetchone()
+
+                if reading is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Vital reading not found",
+                    )
+
+                cur.execute(
+                    """
+                    SELECT context_type, context_value
+                    FROM public.reading_context
+                    WHERE reading_id = %s
+                    ORDER BY context_type
+                    """,
+                    (reading_id,),
+                )
+
+                reading["contexts"] = cur.fetchall()
+
+    return reading
