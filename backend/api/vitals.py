@@ -6,7 +6,11 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg.types.json import Jsonb
 
-from backend.auth.security import get_current_patient
+from backend.auth.security import (
+    bearer_scheme,
+    get_current_clinician,
+    get_current_patient,
+)
 from backend.db.connection import get_api_connection
 from backend.schemas.vitals import VitalReadingCreate
 from common.device_compatibility import is_device_compatible
@@ -16,6 +20,61 @@ router = APIRouter(
     prefix="/patients/me/vitals",
     tags=["Vital Measurements"],
 )
+
+catalog_router = APIRouter(
+    prefix="/vitals",
+    tags=["Vital Measurements"],
+)
+
+def get_catalog_role(credentials=Depends(bearer_scheme)) -> str:
+    """Require an active patient or clinician account."""
+
+    try:
+        get_current_patient(credentials)
+        return "PATIENT"
+    except HTTPException as exc:
+        if exc.status_code != status.HTTP_401_UNAUTHORIZED:
+            raise
+
+    get_current_clinician(credentials)
+    return "CLINICIAN"
+
+@catalog_router.get(
+    "/types",
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+    },
+)
+def get_vital_types(role: str = Depends(get_catalog_role)):
+    """Return the vital-type catalog for an authenticated user."""
+
+    with get_api_connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                if role == "PATIENT":
+                    cur.execute("SET LOCAL ROLE vitanex_patient")
+                elif role == "CLINICIAN":
+                    cur.execute("SET LOCAL ROLE vitanex_clinician")
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Access denied",
+                    )
+
+                cur.execute(
+                    """
+                    SELECT
+                        vital_type_id,
+                        vital_name,
+                        canonical_unit,
+                        category,
+                        description
+                    FROM public.vital_type
+                    ORDER BY vital_type_id
+                    """
+                )
+
+                return cur.fetchall()
 
 
 CANONICAL_ORIGINAL_UNITS = {

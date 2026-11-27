@@ -4,7 +4,10 @@ from fastapi import FastAPI
 from backend.auth.routes import router as auth_router
 from backend.api.patients import router as patient_router
 from backend.api.clinicians import router as clinician_router
-from backend.api.vitals import router as vitals_router
+from backend.api.vitals import (
+    catalog_router,
+    router as vitals_router,
+)
 
 app = FastAPI(title="VitaNex API")
 
@@ -18,3 +21,4 @@ app.include_router(auth_router)
 app.include_router(patient_router)
 app.include_router(clinician_router)
 app.include_router(vitals_router)
+app.include_router(catalog_router)
