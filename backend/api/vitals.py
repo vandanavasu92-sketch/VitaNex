@@ -6,7 +6,11 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg.types.json import Jsonb
 
-from backend.auth.security import get_current_patient
+from backend.auth.security import (
+    bearer_scheme,
+    get_current_clinician,
+    get_current_patient,
+)
 from backend.db.connection import get_api_connection
 from backend.schemas.vitals import VitalReadingCreate
 from common.device_compatibility import is_device_compatible
@@ -16,6 +20,61 @@ router = APIRouter(
     prefix="/patients/me/vitals",
     tags=["Vital Measurements"],
 )
+
+catalog_router = APIRouter(
+    prefix="/vitals",
+    tags=["Vital Measurements"],
+)
+
+def get_catalog_role(credentials=Depends(bearer_scheme)) -> str:
+    """Require an active patient or clinician account."""
+
+    try:
+        get_current_patient(credentials)
+        return "PATIENT"
+    except HTTPException as exc:
+        if exc.status_code != status.HTTP_401_UNAUTHORIZED:
+            raise
+
+    get_current_clinician(credentials)
+    return "CLINICIAN"
+
+@catalog_router.get(
+    "/types",
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+    },
+)
+def get_vital_types(role: str = Depends(get_catalog_role)):
+    """Return the vital-type catalog for an authenticated user."""
+
+    with get_api_connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                if role == "PATIENT":
+                    cur.execute("SET LOCAL ROLE vitanex_patient")
+                elif role == "CLINICIAN":
+                    cur.execute("SET LOCAL ROLE vitanex_clinician")
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Access denied",
+                    )
+
+                cur.execute(
+                    """
+                    SELECT
+                        vital_type_id,
+                        vital_name,
+                        canonical_unit,
+                        category,
+                        description
+                    FROM public.vital_type
+                    ORDER BY vital_type_id
+                    """
+                )
+
+                return cur.fetchall()
 
 
 CANONICAL_ORIGINAL_UNITS = {
@@ -353,20 +412,55 @@ def create_vital_reading(
 def get_vital_reading_history(
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=256),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    recorded_from: datetime | None = Query(default=None),
+    recorded_to: datetime | None = Query(default=None),
     patient_id: int = Depends(get_current_patient),
 ):
     """Return the authenticated patient's vital history, newest first."""
 
-    cursor_condition = ""
+    for name, value in (
+        ("recorded_from", recorded_from),
+        ("recorded_to", recorded_to),
+    ):
+        if value is not None and value.utcoffset() is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{name} must include a timezone",
+            )
+
+    if (
+        recorded_from is not None
+        and recorded_to is not None
+        and recorded_from >= recorded_to
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="recorded_from must be earlier than recorded_to",
+        )
+    conditions = ["vr.patient_id = %s"]
     params = [patient_id]
+
+    if vital_type_id is not None:
+        conditions.append("vr.vital_type_id = %s")
+        params.append(vital_type_id)
+
+    if recorded_from is not None:
+        conditions.append("vr.recorded_at >= %s")
+        params.append(recorded_from)
+
+    if recorded_to is not None:
+        conditions.append("vr.recorded_at < %s")
+        params.append(recorded_to)
 
     if cursor is not None:
         cursor_time, cursor_id = decode_history_cursor(cursor)
-        cursor_condition = """
-            AND (vr.recorded_at, vr.reading_id) < (%s, %s)
-        """
+        conditions.append(
+            "(vr.recorded_at, vr.reading_id) < (%s, %s)"
+        )
         params.extend([cursor_time, cursor_id])
 
+    where_clause = " AND ".join(conditions)
     params.append(limit + 1)
 
     with get_api_connection() as conn:
@@ -400,8 +494,7 @@ def get_vital_reading_history(
                         ON st.reading_id = vr.reading_id
                     LEFT JOIN public.sleep_session AS sl
                         ON sl.reading_id = vr.reading_id
-                    WHERE vr.patient_id = %s
-                        {cursor_condition}
+                    WHERE {where_clause}
                     ORDER BY vr.recorded_at DESC, vr.reading_id DESC
                     LIMIT %s
                     """,
@@ -426,3 +519,90 @@ def get_vital_reading_history(
         "has_more": has_more,
         "next_cursor": next_cursor,
     }
+
+
+@router.get(
+    "/{reading_id}",
+    responses={
+        404: {"description": "Vital reading not found"},
+    },
+)
+def get_vital_reading(
+    reading_id: int,
+    patient_id: int = Depends(get_current_patient),
+):
+    """Return one vital reading belonging to the authenticated patient."""
+
+    if not 1 <= reading_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vital reading not found",
+        )
+
+    with get_api_connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                set_patient_context(cur, patient_id)
+
+                cur.execute(
+                    """
+                    SELECT
+                        vr.reading_id,
+                        vr.vital_type_id,
+                        vt.vital_name,
+                        vt.canonical_unit,
+                        vr.device_id,
+                        vr.numeric_value,
+                        vr.raw_value,
+                        vr.original_unit,
+                        vr.recorded_at,
+                        vr.received_at,
+                        vr.source,
+                        vr.quality_status,
+                        bp.systolic,
+                        bp.diastolic,
+                        st.activity_date,
+                        st.total_steps,
+                        st.completeness_status,
+                        st.activity_type,
+                        sl.sleep_start,
+                        sl.sleep_end,
+                        sl.duration_minutes,
+                        sl.session_type,
+                        sl.interruption_details
+                    FROM public.vital_reading AS vr
+                    JOIN public.vital_type AS vt
+                        ON vt.vital_type_id = vr.vital_type_id
+                    LEFT JOIN public.blood_pressure_detail AS bp
+                        ON bp.reading_id = vr.reading_id
+                    LEFT JOIN public.step_aggregate AS st
+                        ON st.reading_id = vr.reading_id
+                    LEFT JOIN public.sleep_session AS sl
+                        ON sl.reading_id = vr.reading_id
+                    WHERE vr.patient_id = %s
+                        AND vr.reading_id = %s
+                    """,
+                    (patient_id, reading_id),
+                )
+
+                reading = cur.fetchone()
+
+                if reading is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Vital reading not found",
+                    )
+
+                cur.execute(
+                    """
+                    SELECT context_type, context_value
+                    FROM public.reading_context
+                    WHERE reading_id = %s
+                    ORDER BY context_type
+                    """,
+                    (reading_id,),
+                )
+
+                reading["contexts"] = cur.fetchall()
+
+    return reading
