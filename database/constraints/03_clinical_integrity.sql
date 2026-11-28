@@ -1,9 +1,9 @@
--- VitaNex Phase 2 | Member 3 triggers and supporting functions.
--- Requires: Member 3 tables, and Member 2's vitanex_is_valid_context() (defined in Member 2's triggers file).
+-- VitaNex clinical integrity triggers and supporting functions.
+-- Requires clinical tables and the vitanex_is_valid_context() helper.
 -- All functions are SECURITY DEFINER so integrity checks behave the same for every database role.
 BEGIN;
 
--- Alert rule context pair must be valid for the vital type (uses Member 2's function)
+-- Alert rule context pair must be valid for the vital type.
 CREATE OR REPLACE FUNCTION vitanex_check_alert_rule_context() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 BEGIN

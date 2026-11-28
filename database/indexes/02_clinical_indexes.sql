@@ -1,4 +1,4 @@
--- VitaNex Phase 2 | Member 3 integrity indexes (performance indexes are added later, only when query plans justify them).
+-- VitaNex clinical integrity indexes.
 BEGIN;
 -- No duplicate open alert episode for the same patient and primary rule
 CREATE UNIQUE INDEX ux_alert_open_episode ON alert (patient_id, primary_rule_id) WHERE status <> 'RESOLVED';
