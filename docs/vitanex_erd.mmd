@@ -1,0 +1,317 @@
+erDiagram
+    CLINICIAN {
+        bigint clinician_id PK
+        varchar first_name
+        varchar last_name
+        varchar email UK
+        varchar specialty
+        varchar phone
+        varchar account_status
+        timestamptz created_at
+    }
+
+    PATIENT {
+        bigint patient_id PK
+        bigint clinician_id FK
+        varchar first_name
+        varchar last_name
+        date date_of_birth
+        varchar email UK
+        varchar phone
+        varchar account_status
+        timestamptz created_at
+    }
+
+    USER_ACCOUNT {
+        bigint user_id PK
+        varchar email UK
+        text password_hash
+        varchar role
+        bigint patient_id FK,UK
+        bigint clinician_id FK,UK
+        varchar account_status
+        timestamptz created_at
+    }
+
+    DEVICE {
+        bigint device_id PK
+        bigint patient_id FK
+        varchar device_type
+        varchar device_name
+        varchar device_identifier UK
+        varchar current_status
+        smallint battery_level
+        timestamptz last_sync_at
+        integer sync_timeout_minutes
+        timestamptz registered_at
+    }
+
+    DEVICE_STATUS_HISTORY {
+        bigint device_event_id PK
+        bigint device_id FK
+        varchar event_type
+        timestamptz occurred_at
+        timestamptz received_at
+        jsonb event_details
+    }
+
+    MONITORING_PLAN {
+        bigint plan_id PK
+        bigint patient_id FK
+        bigint clinician_id FK
+        varchar plan_name
+        date start_date
+        date end_date
+        varchar status
+        timestamptz created_at
+    }
+
+    MONITORING_SCHEDULE {
+        bigint schedule_id PK
+        bigint plan_id FK
+        smallint vital_type_id FK
+        varchar frequency_type
+        time scheduled_time
+        smallint_array days_of_week
+        integer interval_minutes
+        integer grace_period_minutes
+        integer escalation_delay_minutes
+        varchar expected_source
+        bigint device_id FK
+        varchar schedule_status
+    }
+
+    VITAL_TYPE {
+        smallint vital_type_id PK
+        varchar vital_name UK
+        varchar canonical_unit
+        varchar category
+        text description
+    }
+
+    VITAL_READING {
+        bigint reading_id PK
+        bigint patient_id FK
+        smallint vital_type_id FK
+        bigint device_id FK
+        numeric numeric_value
+        varchar raw_value
+        varchar original_unit
+        timestamptz recorded_at
+        timestamptz received_at
+        varchar source
+        varchar quality_status
+        varchar external_event_id
+    }
+
+    BLOOD_PRESSURE_DETAIL {
+        bigint reading_id PK,FK
+        smallint vital_type_id FK
+        smallint systolic
+        smallint diastolic
+    }
+
+    SLEEP_SESSION {
+        bigint reading_id PK,FK
+        smallint vital_type_id FK
+        timestamptz sleep_start
+        timestamptz sleep_end
+        integer duration_minutes
+        varchar session_type
+        jsonb interruption_details
+    }
+
+    STEP_AGGREGATE {
+        bigint reading_id PK,FK
+        smallint vital_type_id FK
+        date activity_date
+        integer total_steps
+        varchar completeness_status
+        varchar activity_type
+    }
+
+    READING_CONTEXT {
+        bigint context_id PK
+        bigint reading_id FK
+        varchar context_type
+        varchar context_value
+    }
+
+    ALERT_RULE {
+        bigint rule_id PK
+        bigint plan_id FK
+        smallint vital_type_id FK
+        varchar rule_type
+        varchar measured_component
+        varchar context_type
+        varchar context_value
+        numeric low_limit
+        numeric high_limit
+        jsonb rule_parameters
+        varchar severity
+        interval evaluation_window
+        integer escalation_delay_minutes
+        boolean enabled
+        timestamptz created_at
+    }
+
+    ALERT {
+        bigint alert_id PK
+        bigint patient_id FK
+        smallint vital_type_id FK
+        bigint primary_rule_id FK
+        bigint clinician_id FK
+        varchar severity
+        varchar status
+        timestamptz triggered_at
+        timestamptz last_triggered_at
+        timestamptz acknowledged_at
+        timestamptz resolved_at
+    }
+
+    ALERT_EVIDENCE {
+        bigint evidence_id PK
+        bigint alert_id FK
+        bigint reading_id FK
+        bigint rule_id FK
+        varchar evidence_type
+        numeric observed_value
+        numeric baseline_value
+        numeric deviation_value
+        jsonb evidence_details
+        timestamptz evaluated_at
+    }
+
+    ALERT_STATUS_HISTORY {
+        bigint history_id PK
+        bigint alert_id FK
+        varchar previous_status
+        varchar new_status
+        timestamptz changed_at
+        varchar changed_by_actor_type
+        bigint changed_by_clinician_id FK
+        text change_reason
+    }
+
+    CLINICAL_REVIEW {
+        bigint review_id PK
+        bigint alert_id FK
+        bigint clinician_id FK
+        timestamptz reviewed_at
+        varchar review_outcome
+        text review_summary
+    }
+
+    CLINICAL_NOTE {
+        bigint note_id PK
+        bigint patient_id FK
+        bigint clinician_id FK
+        bigint review_id FK
+        varchar note_type
+        text note_text
+        jsonb note_details
+        timestamptz created_at
+    }
+
+    FOLLOW_UP {
+        bigint followup_id PK
+        bigint patient_id FK
+        bigint clinician_id FK
+        bigint review_id FK
+        varchar followup_type
+        text description
+        timestamptz assigned_at
+        timestamptz due_at
+        varchar status
+        timestamptz completed_at
+    }
+
+    SCHEDULED_READING_OCCURRENCE {
+        bigint occurrence_id PK
+        bigint schedule_id FK
+        timestamptz due_at
+        timestamptz grace_deadline_at
+        varchar status
+        bigint matched_reading_id FK,UK
+        timestamptz completed_at
+        timestamptz missed_at
+        timestamptz last_evaluated_at
+    }
+
+    NOTIFICATION {
+        bigint notification_id PK
+        bigint patient_id FK
+        bigint recipient_patient_id FK
+        bigint recipient_clinician_id FK
+        varchar notification_type
+        varchar priority
+        varchar title
+        text message
+        bigint alert_id FK
+        bigint occurrence_id FK
+        bigint device_event_id FK
+        bigint followup_id FK
+        varchar status
+        timestamptz created_at
+        timestamptz sent_at
+        timestamptz read_at
+    }
+
+    CLINICIAN ||--o{ PATIENT : supervises
+    PATIENT ||--o{ DEVICE : owns
+    DEVICE ||--o{ DEVICE_STATUS_HISTORY : records
+
+    PATIENT ||--o{ MONITORING_PLAN : has
+    CLINICIAN ||--o{ MONITORING_PLAN : manages
+    MONITORING_PLAN ||--o{ MONITORING_SCHEDULE : defines
+    VITAL_TYPE ||--o{ MONITORING_SCHEDULE : schedules
+    DEVICE o|--o{ MONITORING_SCHEDULE : assigned_to
+
+    PATIENT ||--o{ VITAL_READING : records
+    VITAL_TYPE ||--o{ VITAL_READING : classifies
+    DEVICE o|--o{ VITAL_READING : measures
+
+    VITAL_READING ||--o| BLOOD_PRESSURE_DETAIL : extends
+    VITAL_READING ||--o| SLEEP_SESSION : extends
+    VITAL_READING ||--o| STEP_AGGREGATE : extends
+    VITAL_READING ||--o{ READING_CONTEXT : contextualizes
+
+    PATIENT ||--o| USER_ACCOUNT : may_have
+    CLINICIAN ||--o| USER_ACCOUNT : may_have
+
+    MONITORING_PLAN ||--o{ ALERT_RULE : configures
+    VITAL_TYPE ||--o{ ALERT_RULE : evaluates
+
+    PATIENT ||--o{ ALERT : receives
+    CLINICIAN ||--o{ ALERT : assigned_to
+    VITAL_TYPE ||--o{ ALERT : concerns
+    ALERT_RULE ||--o{ ALERT : triggers
+
+    ALERT ||--o{ ALERT_EVIDENCE : supported_by
+    ALERT_RULE ||--o{ ALERT_EVIDENCE : evaluated_by
+    VITAL_READING o|--o{ ALERT_EVIDENCE : supplies
+
+    ALERT ||--o{ ALERT_STATUS_HISTORY : tracks
+    CLINICIAN o|--o{ ALERT_STATUS_HISTORY : changes
+
+    ALERT ||--o{ CLINICAL_REVIEW : reviewed_in
+    CLINICIAN ||--o{ CLINICAL_REVIEW : performs
+
+    PATIENT ||--o{ CLINICAL_NOTE : has
+    CLINICIAN ||--o{ CLINICAL_NOTE : writes
+    CLINICAL_REVIEW o|--o{ CLINICAL_NOTE : documents
+
+    PATIENT ||--o{ FOLLOW_UP : receives
+    CLINICIAN ||--o{ FOLLOW_UP : manages
+    CLINICAL_REVIEW o|--o{ FOLLOW_UP : generates
+
+    MONITORING_SCHEDULE ||--o{ SCHEDULED_READING_OCCURRENCE : generates
+    VITAL_READING o|--o| SCHEDULED_READING_OCCURRENCE : matches
+
+    PATIENT ||--o{ NOTIFICATION : concerns
+    PATIENT o|--o{ NOTIFICATION : receives
+    CLINICIAN o|--o{ NOTIFICATION : receives
+    ALERT o|--o{ NOTIFICATION : references
+    SCHEDULED_READING_OCCURRENCE o|--o{ NOTIFICATION : references
+    DEVICE_STATUS_HISTORY o|--o{ NOTIFICATION : references
+    FOLLOW_UP o|--o{ NOTIFICATION : references

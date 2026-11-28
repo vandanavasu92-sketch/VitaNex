@@ -176,15 +176,45 @@ The verified result was **62 passed, 0 failed**. The expected final `ROLLBACK` r
 
 ## Database layout
 
+The PostgreSQL database contains **22 tables** covering users, patients, clinicians,
+devices, vital readings, monitoring plans and schedules, alerts, clinical reviews,
+follow-ups, and notifications.
+
+### Entity relationship diagram
+
+The complete entity relationship diagram is maintained in
+[`docs/vitanex_erd.mmd`](docs/vitanex_erd.mmd).
+
+The diagram represents all 22 tables and their 45 foreign-key constraints,
+including optional relationships and one-to-one relationships. It is a
+reference for understanding the database structure; the SQL schema files
+remain the authoritative definitions.
+
+### Database files
+
 | Path | Purpose |
 | --- | --- |
 | `database/setup_database.sql` | PostgreSQL setup entry point, run with `psql` |
-| `database/schema/` | Core, vital reading, monitoring schedule, and clinical table definitions |
-| `database/indexes/` | Core and clinical integrity indexes |
-| `database/constraints/` | Core, vital reading, and clinical integrity functions and triggers |
-| `database/security/` | Role, grant, and row-level security definitions |
-| `tests/database/test_clinical_workflows.sql` | Clinical workflow and access-control tests |
-| `tests/database/phase2_full_integration_test.sql` | Schema, integrity, and role-based access checks across the database |
+| `database/schema/01_core_tables.sql` | Core user, patient, clinician, and device tables |
+| `database/schema/02_vital_readings.sql` | Vital reading tables and measurement types |
+| `database/schema/03_monitoring_schedule.sql` | Monitoring schedules and scheduled occurrences |
+| `database/schema/04_clinical_tables.sql` | Alerts, evidence, reviews, notes, follow-ups, and notifications |
+| `database/indexes/` | Database indexes |
+| `database/constraints/` | Integrity functions, checks, and triggers |
+| `database/security/` | Database roles, grants, and row-level security definitions |
+| `tests/database/` | Database validation, integration, and workflow tests |
+
+### Important relationship and integrity rules
+
+- Patient and clinician accounts are optional one-to-one relationships with `user_account`.
+- A vital reading may have a corresponding blood pressure detail, sleep session, or step aggregate record.
+- The reading subtype tables use composite foreign keys `(reading_id, vital_type_id)` to ensure that each subtype matches the correct vital reading and measurement type.
+- `vital_reading` uses the composite foreign key `(device_id, patient_id)` to ensure that a device belongs to the patient associated with the reading.
+- Notification constraints enforce exactly one recipient and validate the relationship between notification types and their sources.
+- Monitoring schedule and vital reading constraints enforce consistency between the expected source and device assignment.
+- Four foreign-key relationships use `ON DELETE CASCADE` for reading-dependent detail and context records. The other foreign keys use `ON DELETE NO ACTION`.
+
+The schema also uses primary keys, unique constraints, check constraints, defaults, and timestamp fields to enforce data integrity. The ER diagram focuses on entities and relationships; consult the SQL definitions for the complete constraints and defaults.
 
 Setup creates tables in dependency order, then installs indexes, integrity functions and triggers, and role policies. The schema script for vital readings seeds the nine measurement types.
 
