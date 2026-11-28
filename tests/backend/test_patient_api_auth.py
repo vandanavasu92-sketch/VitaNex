@@ -7,17 +7,21 @@ from backend.main import app
 
 class TestPatientAPIAuthentication(unittest.TestCase):
     def test_patient_endpoints_require_authentication(self):
-        paths = [
-            "/patients/me/monitoring-plan",
-            "/patients/me/monitoring-schedules",
-            "/patients/me/devices",
-            "/patients/me/devices/1/status-history",
+        endpoints = [
+            ("GET", "/patients/me/monitoring-plan"),
+            ("GET", "/patients/me/monitoring-schedules"),
+            ("GET", "/patients/me/devices"),
+            ("GET", "/patients/me/devices/1/status-history"),
+            ("POST", "/patients/me/vitals"),
+            ("GET", "/patients/me/vitals"),
+            ("GET", "/patients/me/vitals/1"),
         ]
 
         with TestClient(app) as client:
-            for path in paths:
-                with self.subTest(path=path):
-                    response = client.get(path)
+            for method, path in endpoints:
+                with self.subTest(method=method, path=path):
+                    kwargs = {"json": {}} if method == "POST" else {}
+                    response = client.request(method, path, **kwargs)
 
                     self.assertEqual(response.status_code, 401)
                     self.assertEqual(
@@ -28,7 +32,6 @@ class TestPatientAPIAuthentication(unittest.TestCase):
                         response.headers.get("WWW-Authenticate"),
                         "Bearer",
                     )
-
 
 if __name__ == "__main__":
     unittest.main()
