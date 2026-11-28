@@ -1,6 +1,6 @@
--- VitaNex Phase 2 | Member 3 verification tests.
--- Run on a FRESH, fully integrated test database AFTER all members' SQL is installed:
---   psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f tests/database/member3_verification.sql
+-- VitaNex clinical workflow verification tests.
+-- Run on a FRESH, fully integrated test database AFTER all database schema and security scripts are installed:
+--   psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f tests/database/test_clinical_workflows.sql
 -- It creates its own sample rows (clinicians 1-2, patients 1-3) - never run it on a database with real data.
 -- Safety guard: this test inserts its own sample rows with fixed IDs, so it must run once on an EMPTY test database.
 \set ON_ERROR_STOP on

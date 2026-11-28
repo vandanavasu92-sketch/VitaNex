@@ -1,5 +1,5 @@
--- VitaNex Phase 2 | Member 3 security: grants + row-level security for the 9 Member 3 tables.
--- Run AFTER Member 1's 04 file (it creates the roles and the helper functions used here:
+-- VitaNex clinical security: grants and row-level security.
+-- Requires the core security setup, which creates the roles and helper functions used here:
 -- vitanex_patient_identity, vitanex_clinician_identity, vitanex_is_assigned, vitanex_can_see_patient).
 -- Row scope = RLS policies. Column scope = column-level GRANTs (patients never see internal alert fields).
 BEGIN;
@@ -88,11 +88,40 @@ CREATE POLICY upd_notification_patient ON notification FOR UPDATE TO vitanex_pat
 CREATE POLICY upd_notification_clinician ON notification FOR UPDATE TO vitanex_clinician
  USING (recipient_clinician_id = vitanex_clinician_identity()) WITH CHECK (recipient_clinician_id = vitanex_clinician_identity() AND status='READ');
 
--- ---- System service (rule engine, scheduler, notification worker). BYPASSRLS skips policies, not GRANTs. ----
-GRANT SELECT, INSERT, UPDATE ON scheduled_reading_occurrence, alert, notification, follow_up TO vitanex_service;
-GRANT SELECT, INSERT ON alert_evidence, alert_status_history TO vitanex_service;
-GRANT SELECT ON alert_rule, clinical_review TO vitanex_service;
-GRANT USAGE ON SEQUENCE scheduled_reading_occurrence_occurrence_id_seq, alert_alert_id_seq, notification_notification_id_seq,
-                        follow_up_followup_id_seq, alert_evidence_evidence_id_seq, alert_status_history_history_id_seq TO vitanex_service;
+-- ---- System service: narrowly scoped permissions for clinical workers. ----
+-- BYPASSRLS skips row policies, but does not grant table or sequence privileges.
+REVOKE ALL ON
+    scheduled_reading_occurrence, alert, notification, follow_up,
+    alert_evidence, alert_status_history, alert_rule, clinical_review,
+    patient, monitoring_plan, monitoring_schedule,
+    vital_reading, blood_pressure_detail, reading_context
+FROM vitanex_service;
+
+REVOKE ALL ON SEQUENCE
+    scheduled_reading_occurrence_occurrence_id_seq, alert_alert_id_seq,
+    notification_notification_id_seq, follow_up_followup_id_seq,
+    alert_evidence_evidence_id_seq, alert_status_history_history_id_seq
+FROM vitanex_service;
+
+-- Source data read by the alert evaluator and notification workers.
+GRANT SELECT ON
+    scheduled_reading_occurrence, follow_up, patient,
+    monitoring_plan, monitoring_schedule, vital_reading,
+    blood_pressure_detail, reading_context, alert_rule
+TO vitanex_service;
+
+-- Workers create/refresh alerts, but may only update the last-triggered timestamp.
+GRANT SELECT, INSERT ON alert TO vitanex_service;
+GRANT UPDATE (last_triggered_at) ON alert TO vitanex_service;
+
+-- Workers create notifications and publish them to the in-app inbox.
+GRANT SELECT, INSERT ON notification TO vitanex_service;
+GRANT UPDATE (status, sent_at) ON notification TO vitanex_service;
+GRANT INSERT ON alert_evidence TO vitanex_service;
+
+GRANT USAGE ON SEQUENCE
+    alert_alert_id_seq, notification_notification_id_seq,
+    alert_evidence_evidence_id_seq
+TO vitanex_service;
 -- No DELETE grants for end users. clinical_note is clinician-only (no service access).
 COMMIT;

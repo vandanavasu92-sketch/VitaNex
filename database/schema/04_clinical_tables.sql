@@ -1,7 +1,6 @@
--- VitaNex Phase 2 | Member 3: expected readings, alerts, clinical care, notifications (9 tables).
--- NOTE: scheduled_reading_occurrence is included here because notification references it. The revised data plan lists it under Member 2: confirm ownership, and remove the duplicate if Member 2 already creates it.
--- Run AFTER Member 1 tables, Member 2 tables (vital_type, vital_reading ...) and monitoring_schedule exist.
--- Run against a FRESH database only.
+-- scheduled_reading_occurrence is included because notification references it.
+-- Confirm that this table is not already defined elsewhere before applying this schema.
+-- Run AFTER the upstream user, patient, vital type, vital reading, and monitoring schedule tables exist.
 BEGIN;
 
 CREATE TABLE scheduled_reading_occurrence (
