@@ -35,7 +35,7 @@ The administrator's pre-index scan examined the table and discarded 14,398 rows.
 
 ## Deployment and Limitations
 
-- `database/setup_database.sql` includes `indexes/04_device_history_indexes.sql` for fresh setups. This updated setup path has not been tested end to end.
+- Fresh setup was validated on PostgreSQL 14.8 using `vitanex_setup_validation`. The synthetic-data count and relationship checks passed, and `pg_indexes` confirmed the device-history index definition.
 - Existing databases must apply the new index script separately if the index is absent.
 - Cache conditions differed between observations. No repeated, concurrent, or production-scale benchmark was performed.
 - No pre-index patient-RLS timing was recorded, so an RLS speedup cannot be calculated.
