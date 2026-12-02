@@ -5,8 +5,11 @@
 -- alert_status_history 6,720; clinical_review 1,200; clinical_note 900;
 -- follow_up 1,200; notification 12,600.
 -- Safe to run once on a clean demo database. It refuses to run if clinical rows exist.
-
 \set ON_ERROR_STOP on
+\timing on
+
+SELECT clock_timestamp() AS clinical_load_started_at \gset
+
 BEGIN;
 DO $$
 BEGIN
@@ -270,3 +273,9 @@ BEGIN
     counts.notes, counts.followups, counts.notifications;
 END $$;
 COMMIT;
+
+SELECT round(
+    extract(epoch FROM clock_timestamp() -
+        :'clinical_load_started_at'::timestamptz),
+    3
+) AS clinical_load_seconds;

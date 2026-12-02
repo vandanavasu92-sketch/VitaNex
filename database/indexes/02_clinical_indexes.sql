@@ -13,4 +13,12 @@ CREATE UNIQUE INDEX ux_notification_device_event ON notification
  (device_event_id, notification_type, (recipient_patient_id IS NULL), COALESCE(recipient_patient_id, recipient_clinician_id)) WHERE device_event_id IS NOT NULL;
 CREATE UNIQUE INDEX ux_notification_followup ON notification
  (followup_id, notification_type, (recipient_patient_id IS NULL), COALESCE(recipient_patient_id, recipient_clinician_id)) WHERE followup_id IS NOT NULL;
+-- Optimize clinician notification inbox queries.
+CREATE INDEX idx_notification_clinician_inbox
+ON notification (
+    recipient_clinician_id,
+    created_at DESC
+)
+WHERE status IN ('PENDING', 'SENT');
+
 COMMIT;
