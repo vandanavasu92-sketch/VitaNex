@@ -26,4 +26,4 @@ The inbox is recipient-specific. Clinicians see notifications addressed to their
 
 ## Important
 
-This guide describes the clinical workflow workflow. Follow clinical judgment and your organization's procedures; the application is a monitoring and documentation aid, not a substitute for emergency response or clinical decision-making.
+This guide describes the clinical workflow. Follow clinical judgment and your organization's procedures; the application is a monitoring and documentation aid, not a substitute for emergency response or clinical decision-making.

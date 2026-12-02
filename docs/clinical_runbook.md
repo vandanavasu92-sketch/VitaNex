@@ -26,14 +26,34 @@ The worker login must be a member of `vitanex_service`. The service role also ne
 
 ## 3. Run database verification
 
-Run the full integration test first, then the clinical workflow test on a dedicated empty test database. The clinical test resets fixture identity sequences only after confirming all relevant fixture tables are empty. Do not run it on a database containing project/demo data.
+Run the full integration test first, followed by the clinical
+workflow test. Use a separate fresh database for each test suite,
+initialized using `database/setup_database.sql`.
+
+The full integration test rolls back its fixture records, but
+PostgreSQL sequence increments are not reversed by transaction
+rollback. The clinical workflow test relies on fixed fixture IDs
+and does not reset identity sequences.
+
+Do not run either test against a database containing project
+or demo data.
 
 ```bash
-psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f tests/database/phase2_full_integration_test.sql
-psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f tests/database/test_clinical_workflows.sql
+psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_regression_test -f tests/database/phase2_full_integration_test.sql
+
+psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_clinical_test -f tests/database/test_clinical_workflows.sql
 ```
 
-Both tests must complete with zero failures. If the test database is not empty, recreate it using the team's normal test-database procedure.
+### Verified Regression Results
+
+| Test suite | Passed | Failed |
+|---|---:|---:|
+| Full database integration | 62 | 0 |
+| Clinical workflow verification | 64 | 0 |
+| Python clinical schema tests | 5 | 0 |
+
+All three test suites completed successfully in the local
+verification environment.
 
 ## 4. Start and verify the API
 

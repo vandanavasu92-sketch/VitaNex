@@ -41,8 +41,8 @@ def list_alerts(
                       a.triggered_at, a.last_triggered_at, a.acknowledged_at
                FROM alert a JOIN patient p ON p.patient_id=a.patient_id
                JOIN vital_type vt ON vt.vital_type_id=a.vital_type_id
-               WHERE (%s IS NOT NULL AND a.status=%s)
-                  OR (%s IS NULL AND a.status <> 'RESOLVED')
+               WHERE (%s::text IS NOT NULL AND a.status=%s)
+                    OR (%s::text IS NULL AND a.status <> 'RESOLVED')
                ORDER BY CASE a.severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2
                          WHEN 'MEDIUM' THEN 3 ELSE 4 END, a.triggered_at ASC
                LIMIT %s OFFSET %s""",
@@ -99,7 +99,7 @@ def change_alert_status(
     """Write the history row; the existing database trigger updates alert.status."""
     with get_api_connection() as conn, conn.transaction(), conn.cursor() as cur:
         _clinician_context(cur, clinician_id)
-        cur.execute('SELECT status, triggered_at FROM alert WHERE alert_id=%s FOR UPDATE', (alert_id,))
+        cur.execute('SELECT status, triggered_at FROM alert WHERE alert_id=%s', (alert_id,))
         alert = cur.fetchone()
         if alert is None:
             raise HTTPException(404, 'Alert not found')
@@ -121,7 +121,7 @@ def change_alert_status(
 def create_review(alert_id: int, body: ClinicalReviewCreate, clinician_id: int = Depends(get_current_clinician)):
     with get_api_connection() as conn, conn.transaction(), conn.cursor() as cur:
         _clinician_context(cur, clinician_id)
-        cur.execute('SELECT status FROM alert WHERE alert_id=%s FOR UPDATE', (alert_id,))
+        cur.execute('SELECT status FROM alert WHERE alert_id=%s', (alert_id,))
         alert = cur.fetchone()
         if alert is None:
             raise HTTPException(404, 'Alert not found')
@@ -172,8 +172,8 @@ def list_follow_ups(
         cur.execute(
             """SELECT f.*, p.first_name || ' ' || p.last_name AS patient_name
                FROM follow_up f JOIN patient p ON p.patient_id=f.patient_id
-               WHERE (%s IS NULL OR f.patient_id=%s)
-                 AND (%s IS NULL OR f.status=%s)
+               WHERE (%s::bigint IS NULL OR f.patient_id=%s)
+                 AND (%s::text IS NULL OR f.status=%s)
                  AND (NOT %s OR (f.status='OPEN' AND f.due_at < now()))
                ORDER BY f.due_at ASC LIMIT %s OFFSET %s""",
             (patient_id, patient_id, followup_status, followup_status, overdue_only, limit, offset),
