@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from psycopg.types.json import Jsonb
@@ -142,7 +143,7 @@ def evaluate_recent_readings(after_reading_id: int = 0, batch_size: int = 500) -
                     (alert_id, reading['reading_id'],
                      rule['rule_id'], evidence_type, observed, baseline,
                      (observed - baseline) if baseline is not None else None,
-                     Jsonb({**details, 'source_reading_id': reading['reading_id']}), datetime.now(timezone.utc))
+                     Jsonb({**details, 'source_reading_id': reading['reading_id']}, dumps=lambda obj: json.dumps(obj, default=str)), datetime.now(timezone.utc))
                 )
                 if cur.rowcount:
                     added_evidence += 1

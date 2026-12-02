@@ -68,8 +68,7 @@ CREATE OR REPLACE FUNCTION vitanex_check_history_transition() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE a RECORD;
 BEGIN
- SELECT status, triggered_at INTO a FROM alert WHERE alert_id=NEW.alert_id;
- IF NEW.new_status='NEW' THEN
+  SELECT status, triggered_at INTO a FROM alert WHERE alert_id=NEW.alert_id FOR UPDATE; IF NEW.new_status='NEW' THEN
   IF EXISTS (SELECT 1 FROM alert_status_history WHERE alert_id=NEW.alert_id) THEN
    RAISE EXCEPTION 'Alert % already has an initial status', NEW.alert_id; END IF;
  ELSIF NEW.previous_status IS DISTINCT FROM a.status OR vitanex_status_rank(NEW.new_status) <= vitanex_status_rank(a.status) THEN
