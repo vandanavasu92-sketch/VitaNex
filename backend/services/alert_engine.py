@@ -34,7 +34,24 @@ def _evaluate_rule(cur, reading, rule):
         return None
     if rule['rule_type'] == 'THRESHOLD':
         if _outside(value, rule['low_limit'], rule['high_limit']):
-            return ('THRESHOLD', value, None, {'component': component, 'low_limit': rule['low_limit'], 'high_limit': rule['high_limit']})
+            return (
+                'THRESHOLD',
+                value,
+                None,
+                {
+                    'component': component,
+                    'low_limit': (
+                        str(rule['low_limit'])
+                        if rule['low_limit'] is not None
+                        else None
+                    ),
+                    'high_limit': (
+                        str(rule['high_limit'])
+                        if rule['high_limit'] is not None
+                        else None
+                    )
+                }
+            )
         return None
 
     direction = str(params.get('direction', 'ABOVE')).upper()

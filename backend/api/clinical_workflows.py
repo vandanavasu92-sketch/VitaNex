@@ -252,28 +252,70 @@ def list_notifications(
     offset: int = Query(default=0, ge=0),
     actor: dict = Depends(get_current_actor),
 ):
-    """Shared inbox. Rows are filtered by the authenticated recipient identity."""
+    """Return delivered notifications for the authenticated recipient."""
+
     with get_api_connection() as conn, conn.transaction(), conn.cursor() as cur:
+
         if actor['role'] == 'CLINICIAN':
             _clinician_context(cur, actor['clinician_id'])
+
             cur.execute(
-                """SELECT notification_id, patient_id, notification_type, priority, title,
-                          message, status, created_at, sent_at, read_at
-                   FROM notification WHERE recipient_clinician_id=%s
-                     AND (NOT %s OR status IN ('PENDING','SENT'))
-                   ORDER BY created_at DESC LIMIT %s OFFSET %s""",
-                (actor['clinician_id'], unread_only, limit, offset),
+                """SELECT n.notification_id,
+                          n.patient_id,
+                          p.first_name || ' ' || p.last_name AS patient_name,
+                          n.notification_type,
+                          n.priority,
+                          n.title,
+                          n.message,
+                          n.status,
+                          n.created_at,
+                          n.sent_at,
+                          n.read_at
+                   FROM notification n
+                   LEFT JOIN patient p
+                     ON p.patient_id = n.patient_id
+                   WHERE n.recipient_clinician_id = %s
+                     AND n.status IN ('SENT', 'READ')
+                     AND (NOT %s OR n.status = 'SENT')
+                   ORDER BY n.sent_at DESC NULLS LAST,
+                            n.notification_id DESC
+                   LIMIT %s OFFSET %s""",
+                (
+                    actor['clinician_id'],
+                    unread_only,
+                    limit,
+                    offset,
+                ),
             )
+
         else:
             _patient_context(cur, actor['patient_id'])
+
             cur.execute(
-                """SELECT notification_id, notification_type, priority, title, message,
-                          status, created_at, sent_at, read_at
-                   FROM notification WHERE recipient_patient_id=%s
-                     AND (NOT %s OR status IN ('PENDING','SENT'))
-                   ORDER BY created_at DESC LIMIT %s OFFSET %s""",
-                (actor['patient_id'], unread_only, limit, offset),
+                """SELECT notification_id,
+                          notification_type,
+                          priority,
+                          title,
+                          message,
+                          status,
+                          created_at,
+                          sent_at,
+                          read_at
+                   FROM notification
+                   WHERE recipient_patient_id = %s
+                     AND status IN ('SENT', 'READ')
+                     AND (NOT %s OR status = 'SENT')
+                   ORDER BY sent_at DESC NULLS LAST,
+                            notification_id DESC
+                   LIMIT %s OFFSET %s""",
+                (
+                    actor['patient_id'],
+                    unread_only,
+                    limit,
+                    offset,
+                ),
             )
+
         return cur.fetchall()
 
 
@@ -284,52 +326,115 @@ def patient_notifications(
     patient_id: int = Depends(get_current_patient),
 ):
     with get_api_connection() as conn, conn.transaction(), conn.cursor() as cur:
+
         _patient_context(cur, patient_id)
+
         cur.execute(
-            """SELECT notification_id, notification_type, priority, title, message,
-                      status, created_at, sent_at, read_at
-               FROM notification WHERE recipient_patient_id=%s
-                 AND (NOT %s OR status IN ('PENDING','SENT'))
-               ORDER BY created_at DESC LIMIT %s""", (patient_id, unread_only, limit)
+            """SELECT notification_id,
+                      notification_type,
+                      priority,
+                      title,
+                      message,
+                      status,
+                      created_at,
+                      sent_at,
+                      read_at
+               FROM notification
+               WHERE recipient_patient_id = %s
+                 AND status IN ('SENT', 'READ')
+                 AND (NOT %s OR status = 'SENT')
+               ORDER BY sent_at DESC NULLS LAST,
+                        notification_id DESC
+               LIMIT %s""",
+            (patient_id, unread_only, limit),
         )
+
         return cur.fetchall()
 
 
+def _mark_recipient_notification_read(
+    cur,
+    notification_id: int,
+    role: str,
+    identity: int,
+):
+    recipient = {
+        'CLINICIAN': 'recipient_clinician_id',
+        'PATIENT': 'recipient_patient_id',
+    }[role]
+
+    cur.execute(
+        f"""UPDATE notification
+            SET status = 'READ',
+                read_at = now()
+            WHERE notification_id = %s
+              AND {recipient} = %s
+              AND status = 'SENT'
+            RETURNING notification_id, status, read_at""",
+        (notification_id, identity),
+    )
+
+    row = cur.fetchone()
+
+    if row is None:
+        cur.execute(
+            f"""SELECT notification_id, status, read_at
+                FROM notification
+                WHERE notification_id = %s
+                  AND {recipient} = %s
+                  AND status = 'READ'""",
+            (notification_id, identity),
+        )
+
+        row = cur.fetchone()
+
+    if row is None:
+        raise HTTPException(
+            404,
+            'Sent notification not found for this recipient',
+        )
+
+    return row
+
 @router.patch('/notifications/{notification_id}/read')
-def mark_notification_read(notification_id: int, actor: dict = Depends(get_current_actor)):
+def mark_notification_read(
+    notification_id: int,
+    actor: dict = Depends(get_current_actor),
+):
     with get_api_connection() as conn, conn.transaction(), conn.cursor() as cur:
+
         if actor['role'] == 'CLINICIAN':
             _clinician_context(cur, actor['clinician_id'])
-            cur.execute(
-                """UPDATE notification SET status='READ', read_at=now()
-                   WHERE notification_id=%s AND recipient_clinician_id=%s AND status='SENT'
-                   RETURNING notification_id, status, read_at""",
-                (notification_id, actor['clinician_id']),
+
+            return _mark_recipient_notification_read(
+                cur,
+                notification_id,
+                'CLINICIAN',
+                actor['clinician_id'],
             )
-        else:
-            _patient_context(cur, actor['patient_id'])
-            cur.execute(
-                """UPDATE notification SET status='READ', read_at=now()
-                   WHERE notification_id=%s AND recipient_patient_id=%s AND status='SENT'
-                   RETURNING notification_id, status, read_at""",
-                (notification_id, actor['patient_id']),
-            )
-        row = cur.fetchone()
-        if row is None:
-            raise HTTPException(404, 'Sent notification not found for this recipient')
-        return row
+
+        _patient_context(cur, actor['patient_id'])
+
+        return _mark_recipient_notification_read(
+            cur,
+            notification_id,
+            'PATIENT',
+            actor['patient_id'],
+        )
 
 
 @router.patch('/my/notifications/{notification_id}/read')
-def mark_patient_notification_read(notification_id: int, patient_id: int = Depends(get_current_patient)):
+def mark_patient_notification_read(
+    notification_id: int,
+    patient_id: int = Depends(get_current_patient),
+):
     with get_api_connection() as conn, conn.transaction(), conn.cursor() as cur:
+
         _patient_context(cur, patient_id)
-        cur.execute(
-            """UPDATE notification SET status='READ', read_at=now()
-               WHERE notification_id=%s AND recipient_patient_id=%s AND status='SENT'
-               RETURNING notification_id, status, read_at""", (notification_id, patient_id)
+
+        return _mark_recipient_notification_read(
+            cur,
+            notification_id,
+            'PATIENT',
+            patient_id,
         )
-        row = cur.fetchone()
-        if row is None:
-            raise HTTPException(404, 'Sent notification not found for this recipient')
-        return row

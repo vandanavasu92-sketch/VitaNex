@@ -2,13 +2,16 @@
 
 **Team Cognix 3.0 | DBMS Course Project**
 
-VitaNex is a remote patient-monitoring application designed to help patients record measurements and clinicians review readings, alerts, and follow-up tasks. The application uses PostgreSQL for its relational data model, with a planned FastAPI backend and React frontend.
+VitaNex is a remote patient-monitoring application designed to help patients record measurements and clinicians review readings, alerts, and follow-up tasks. The application uses PostgreSQL for its relational data model, with an implemented FastAPI backend and a React frontend planned for Phase 6 integration.
 
 ## Project status
 
 - **Phase 1:** Local development environment and GitHub repository setup.
 - **Phase 2:** Verified on PostgreSQL 14.8. A fresh install created all 22 tables. The clinical workflow suite passed 64 checks, and the full integration suite passed 62 checks, with zero failures in both suites.
 - **Phase 3:** Synthetic monitoring data generation is available. Loading these CSVs depends on shared patient, clinician, and device data.
+- **Phase 4:** Backend integration: 7/7 check groups passed on December 3, 2026.
+- **Phase 5:** Functional integration: 8/8 check groups passed; notification database security: 1/1 passed. See [integration results](tests/INTEGRATION_README.md).
+- **Phase 6:** Frontend implementation and integration — next. Hosted deployment and performance verification remain pending.
 
 ## Development tools
 
@@ -16,7 +19,7 @@ VitaNex is a remote patient-monitoring application designed to help patients rec
 - Docker Desktop with PostgreSQL (or an equivalent local PostgreSQL installation)
 - PostgreSQL 14.8 or a compatible version
 - DBeaver or a PostgreSQL query editor (optional)
-- Python and Node.js will be needed when the backend and frontend are implemented
+- Python for the backend and Node.js for frontend development
 
 Each member runs a **separate local PostgreSQL database**. GitHub stores the project code, not the running database or its Docker volume.
 
@@ -26,7 +29,7 @@ Clone the repository, start PostgreSQL, and initialize a fresh database using th
 
 ### Step 1. Install and check development tools
 
-Install **Git**, **VS Code**, and **Docker Desktop** (Docker Desktop must be running). You may use **DBeaver** to inspect the database, but it is optional. Python and Node.js will be installed when we begin the backend/frontend phases.
+Install **Git**, **VS Code**, and **Docker Desktop** (Docker Desktop must be running). You may use **DBeaver** to inspect the database, but it is optional. Install Python for the backend and Node.js for frontend development.
 
 Open **VS Code → Terminal → New Terminal** (PowerShell on Windows) and check:
 
@@ -230,10 +233,25 @@ The output is written to `data/generated/`. The generator currently assumes pati
 
 ## Security and configuration
 
-- `user_account` stores a **password hash**, not a plaintext password. Password hashing and verification are planned in the FastAPI authentication code.
+- `user_account` stores a **password hash**, not a plaintext password. FastAPI implements Argon2 password hashing and verification.
 - The roles and row-level security policies must be tested with restricted database roles, not only the PostgreSQL superuser.
-- Keep real credentials in environment variables or a local `.env` file that is excluded from Git. Commit only a placeholder `.env.example` if the team creates one.
+- Keep real credentials in environment variables or a local `.env` file that is excluded from Git. Use the tracked placeholder `.env.example` as a reference; do not overwrite a configured local `.env`.
 - Do **not** commit database volumes, dumps containing secrets, Python virtual environments, Node dependencies, or generated datasets unless the team explicitly approves a small sample.
+
+## Backend setup and integration
+
+Install the dependencies from the repository root:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-test.txt
+```
+
+For a new local configuration, copy `.env.example` to `.env` and replace all credential placeholders. Preserve existing local settings if already configured. The database owner must provision the API login with the approved auth, patient and clinician role memberships, and a separate worker login with `vitanex_service` membership. See [clinical runbook](docs/clinical_runbook.md) for worker provisioning. Do not grant service-role membership to the API login.
+
+Start the local API with `python -m uvicorn backend.main:app --reload`; Swagger is available at `http://127.0.0.1:8000/docs`. A worker cycle can be run with `python -m backend.services.run_workers` after checking the target database. A production scheduler is not configured by these commands.
+
+See [integration testing instructions and results](tests/INTEGRATION_README.md) for isolated test database setup and the December 3 verified results. The final integration run passed 16/16 groups; it is not exhaustive verification of every requirement. No automatic plan status transition is being introduced at this stage.
 
 ## Collaboration
 

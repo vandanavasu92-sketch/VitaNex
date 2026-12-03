@@ -83,11 +83,27 @@ CREATE POLICY upd_alert_rule ON alert_rule FOR UPDATE TO vitanex_clinician
 
 -- ---- Notifications: recipient may mark their own message read (nothing else) ----
 GRANT UPDATE (status, read_at) ON notification TO vitanex_patient, vitanex_clinician;
-CREATE POLICY upd_notification_patient ON notification FOR UPDATE TO vitanex_patient
- USING (recipient_patient_id = vitanex_patient_identity()) WITH CHECK (recipient_patient_id = vitanex_patient_identity() AND status='READ');
-CREATE POLICY upd_notification_clinician ON notification FOR UPDATE TO vitanex_clinician
- USING (recipient_clinician_id = vitanex_clinician_identity()) WITH CHECK (recipient_clinician_id = vitanex_clinician_identity() AND status='READ');
+CREATE POLICY upd_notification_patient ON notification
+FOR UPDATE TO vitanex_patient
+USING (
+    recipient_patient_id = vitanex_patient_identity()
+    AND status = 'SENT'
+)
+WITH CHECK (
+    recipient_patient_id = vitanex_patient_identity()
+    AND status = 'READ'
+);
 
+CREATE POLICY upd_notification_clinician ON notification
+FOR UPDATE TO vitanex_clinician
+USING (
+    recipient_clinician_id = vitanex_clinician_identity()
+    AND status = 'SENT'
+)
+WITH CHECK (
+    recipient_clinician_id = vitanex_clinician_identity()
+    AND status = 'READ'
+);
 -- ---- System service: narrowly scoped permissions for clinical workers. ----
 -- BYPASSRLS skips row policies, but does not grant table or sequence privileges.
 REVOKE ALL ON
