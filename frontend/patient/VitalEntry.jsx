@@ -840,16 +840,16 @@ export default function VitalEntry({ token, onViewHistory }) {
         </section>
       </div>
 
-      <div className="vp-footer">
-        VitaNex • Demonstration only • Not for emergencies.
-        Seek immediate medical help for severe symptoms.
-      </div>
-
       <RecentSpO2
         readings={recentReadings}
         loading={recentLoading}
         error={recentError}
       />
+
+      <div className="vp-footer">
+        VitaNex • Demonstration only • Not for emergencies.
+        Seek immediate medical help for severe symptoms.
+      </div>
     </div>
   );
 }
