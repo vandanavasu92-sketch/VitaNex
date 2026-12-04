@@ -75,6 +75,19 @@ After the database owner provisions the worker login, configure these environmen
 
 The worker login must be a member of `vitanex_service`, which has the required least-privilege permissions. Do not commit database credentials or replace the team's `.env` file.
 
+### Provision the local worker login (once per PostgreSQL server)
+
+As the database administrator, check whether the intended login already exists. If absent, create a dedicated login using your own strong local password (replace the placeholder before execution):
+
+```sql
+CREATE ROLE vitanex_worker WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '<CHOOSE_LOCAL_WORKER_PASSWORD>';
+GRANT vitanex_service TO vitanex_worker;
+```
+
+Do not recreate an existing login or reset another member's password. The login name is a team convention; `vitanex_service` is the required permission role. PostgreSQL roles are shared across databases on the same server. Verify login and role membership, and database CONNECT permission. The worker connection explicitly uses `SET LOCAL ROLE vitanex_service`.
+
+Add `DB_WORKER_USER=vitanex_worker` and the matching `DB_WORKER_PASSWORD` to your local `.env` (see root `.env.example`). Do not commit the actual `.env`. The API login remains separate. Restore `DB_NAME` to the intended local development database after integration testing. Check the actual target before running any worker; worker cycles may commit writes.
+
 Run one worker cycle:
 
 ```bash
@@ -101,6 +114,10 @@ PY
 ## 7. Frontend integration
 
 The React screens are components, not a standalone frontend application. Import `ClinicalWorkspace` into the existing clinician route and `PatientClinical` into the existing patient route. Pass the authenticated JWT as the `token` prop. Configure the API base URL in `frontend/shared/clinicalApi.js` for the team's environment. Run the existing frontend build/test commands if the team repository has them.
+
+## December 3, 2026 integration checkpoint
+
+The isolated full integration run reported Phase 4: 7/7, Phase 5: 8/8 and notification security: 1/1. See [integration guide](../tests/INTEGRATION_README.md) for setup, evidence and limitations. The earlier SQL and clinical schema results above are historical, not reruns from this checkpoint. The frontend, performance and deployment completion criteria below remain separate.
 
 ## Completion criteria
 

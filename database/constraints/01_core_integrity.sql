@@ -97,8 +97,11 @@ CREATE TRIGGER trg_plan_clinician BEFORE INSERT OR UPDATE OF patient_id,clinicia
 CREATE TRIGGER trg_device_latest AFTER INSERT ON device_status_history
  FOR EACH ROW EXECUTE FUNCTION vitanex_apply_device_event();
 
-CREATE TRIGGER trg_account_email BEFORE INSERT OR UPDATE ON user_account
- FOR EACH ROW EXECUTE FUNCTION vitanex_account_email_guard();
+CREATE TRIGGER trg_account_email
+BEFORE INSERT OR UPDATE OF email, role, patient_id, clinician_id
+ON user_account
+FOR EACH ROW
+EXECUTE FUNCTION vitanex_account_email_guard();
 
 CREATE CONSTRAINT TRIGGER ct_patient_account_email AFTER UPDATE OF email ON patient
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION vitanex_profile_email_guard();

@@ -18,3 +18,5 @@
 \ir security/02_clinical_roles_rls.sql
 \ir security/03_api_role.sql
 \ir security/04_vital_roles_rls.sql
+\ir security/05_profile_email_guards.sql
+\ir security/06_clinician_profile_permissions.sql

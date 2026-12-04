@@ -1,0 +1,83 @@
+# VitaNex integration add-on (2026-12-03)
+Copy the five new files under tests/backend into the same folder in your existing repository. No existing source files or tests are replaced. Use an existing virtual environment with requirements.txt and requirements-test.txt installed. These tests were initially syntax-compiled; the December 3, 2026 runtime results are recorded below.
+
+## Safety and setup (PowerShell)
+Stop FastAPI and background workers. Use a local PostgreSQL server and a NEW empty database for each run. These commands assume psql/createdb are on PATH and postgres is the admin; substitute your existing connection details as needed. Setup creates schema and grants in the new database and may reuse existing cluster roles; do not change existing role passwords or memberships without approval.
+
+```powershell
+createdb -h localhost -p 5401 -U postgres vitanex_integration_test_01
+psql -X -h localhost -p 5401 -U postgres -d vitanex_integration_test_01 -v ON_ERROR_STOP=1 -f database/setup_database.sql
+$env:DB_NAME = 'vitanex_integration_test_01'
+python -m pip install -r requirements-test.txt
+python -m compileall -q tests/backend
+python tests/backend/run_full_integration.py --phase all
+```
+The .env still supplies DB_HOST, DB_PORT, DB_API_USER, DB_API_PASSWORD, JWT_SECRET_KEY and DB_WORKER_USER/DB_WORKER_PASSWORD for Phase 5. The process environment overrides .env. For worker tests, configure a separate existing worker login that is a member of vitanex_service; do not use postgres as the worker. Check that this login has CONNECT to the new database. TestClient runs FastAPI in process; no uvicorn required. Enter the dedicated database name and admin password when prompted. The new runner commits deterministic fixture shapes with generated IDs, stops on the first failure, and retains the database for diagnosis. Use a new empty database for subsequent runs; do not change the guard or use the demo database. `--phase 4` runs Phase 4 alone; `--phase 5` runs Phase 4 prerequisites plus Phase 5; `--phase all` adds direct notification security. Restore the previous environment variable after testing (e.g. Remove-Item Env:DB_NAME if it was not set before).
+
+## Coverage and limitations
+- Phase 4: registration and clinician assignment, login and role checks, phone update, restricted email-change rejection and rollback, new patient, monitoring and device reads, manual and device vitals, history, dashboard and negative requests, reassignment with fixture restoration.
+- Phase 5: real worker login, demo password reset, normal/abnormal alert evaluation, critical escalation, recipient notifications, dispatch and read status, acknowledgement/review/note/follow-up, reminders, missed reading notifications, explicit SQL late-reading reconciliation, plan expiry and completed-plan evaluation.
+- Security: restricted login with RLS, recipient isolation, status transitions, forbidden text and delete operations, rollback.
+- Existing regression scripts cover additional boundary cases and run separately when needed; the full integration runner does not invoke them. The existing run_backend_regression.py explicitly requires a populated database named vitanex, and its live expiry mode needs uvicorn. Do NOT point that runner at this new fixture database or run it on production. Run existing SQL suites on separate fresh databases (see clinical_runbook.md); synthetic validation on a disposable generated dataset. New runner deliberately does not auto-run these incompatible environments.
+- Not covered exhaustively: every vital subtype/context and trend-rule combination, every concurrency failure, frontend, synthetic generation, performance, real email/SMS delivery. Existing schema and clinical tests cover some of these. Confirm scope against the requirements/design document before claiming all Phase 4/5 requirements pass. No token-based password reset, device/plan creation endpoint, or automatic late-occurrence reconciliation is asserted. Expired-but-stored-ACTIVE endpoint behavior is logged for review. No code changes are made to fix findings. A failed group means subsequent groups are NOT RUN; report counts are groups, not individual scenarios.
+
+## Docker alternative (Windows without local psql)
+
+Use the following alternative to the local psql setup above. Run from the repository root; stop on errors.
+
+```powershell
+$container = "rutgers_postgresql"
+$db = "vitanex_integration_test_04"
+docker exec $container createdb -U postgres $db
+# Stop if database creation fails; do not reuse an existing database.
+docker exec $container mkdir -p /tmp/vitanex-integration-setup
+docker cp database/. "${container}:/tmp/vitanex-integration-setup/"
+docker exec $container psql -X -U postgres -d $db -v ON_ERROR_STOP=1 -f /tmp/vitanex-integration-setup/setup_database.sql
+# Stop if initialization fails.
+$previousDb = $env:DB_NAME
+$env:DB_NAME = $db
+try {
+    python tests/backend/run_full_integration.py --phase all
+} finally {
+    if ($null -eq $previousDb) { Remove-Item Env:DB_NAME -ErrorAction SilentlyContinue }
+    else { $env:DB_NAME = $previousDb }
+}
+```
+
+## Verified run — December 3, 2026
+
+Local PostgreSQL 14.8, port 5401, dedicated database `vitanex_integration_test_03`. Results recorded from the developer's actual terminal output, not a new execution during documentation preparation.
+
+| Suite | Passed | Failed |
+| --- | ---: | ---: |
+| Phase 4 backend integration | 7 | 0 |
+| Phase 5 functional integration | 8 | 0 |
+| Notification database security | 1 | 0 |
+| Total | 16 | 0 |
+
+| Check | Verified workflow | Result |
+| --- | --- | --- |
+| P4-01 | Registration, assignment, login, validation, hash | PASS |
+| P4-02 | Authentication, role isolation, clinician access | PASS |
+| P4-03 | Phone update, email restriction, rollback, login | PASS |
+| P4-04 | Empty dashboard and invalid parameters | PASS |
+| P4-05 | Real plan, schedule, device and history integration | PASS |
+| P4-06 | Manual/device reading, history, dashboard, rollback | PASS |
+| P4-07 | Reassignment and RLS access changes (SQL fixture) | PASS |
+| P5-01 | Worker connection and role | PASS |
+| P5-02 | Demo password reset to login | PASS |
+| P5-03 | Normal/abnormal readings, evaluator, alert, isolation, idempotency | PASS |
+| P5-04 | Escalation, dispatch, both inboxes, read and unread count | PASS |
+| P5-05 | Acknowledgement, review, note, follow-up and resolution | PASS |
+| P5-06 | Reminder dispatch, duplicate prevention, follow-up completion | PASS |
+| P5-07 | Missed reading, both inboxes, late reconciliation (SQL fixture) | PASS |
+| P5-08 | Expiry display and completed-plan evaluator behavior | PASS |
+| SEC-01 | Patient and clinician notification DB transitions, grants and rollback | PASS |
+
+Earlier attempts exposed a test expectation incompatible with the local email-change guard (corrected in P4-03) and missing worker configuration (resolved with a dedicated login and local environment variables). No application security restrictions were weakened to pass these checks.
+
+## Review and scope
+
+The successful run logged `REVIEW: expired plan endpoint returns 200`. This is an open contract review, not a failure. Keep dynamic expiry display and do not introduce automatic COMPLETED updates at this checkpoint. See [clinical integration notes](../docs/clinical_integration_notes.md).
+
+Counts are check groups, not individual assertions or exhaustive requirement coverage. Reassignment and late reconciliation used SQL fixtures. Successful email-change synchronization is not asserted by P4-03; it checks restriction and rollback. Demo password reset is local-only. Dedicated runtime verification of alerts after schedule end dates, schedule/adherence handling, every vital subtype and trend-rule combination, concurrency, query performance, frontend, public hosting and external email/SMS delivery are outside this run. Previous Phase 2/3 results are separate; rerun affected tests if implementation or schema changes. Do not repeat the successful suite solely for documentation changes.
