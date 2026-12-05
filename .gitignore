@@ -222,3 +222,24 @@ __marimo__/
 # VitaNex generated synthetic datasets and temporary test outputs
 data/generated/
 data/test_output/
+
+
+# VS Code local settings
+.vscode/
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/
+
+# Generated Playwright reports and test results
+tests/frontend/playwright-report*/
+tests/frontend/test-results*/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
