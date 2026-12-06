@@ -80,11 +80,11 @@ def get_patient_dashboard(
         # Keep the previously tested seven-vital response contract, including nulls.
         latest = _all(cur, """WITH latest_readings AS (
             SELECT DISTINCT ON (vr.vital_type_id) vr.reading_id,vr.vital_type_id,
-                vr.numeric_value,vr.recorded_at,vr.source,vr.quality_status
+                vr.numeric_value,vr.raw_value,vr.recorded_at,vr.source,vr.quality_status
             FROM public.vital_reading vr WHERE vr.patient_id=%s
             ORDER BY vr.vital_type_id,vr.recorded_at DESC,vr.reading_id DESC)
             SELECT vt.vital_type_id,vt.vital_name,vt.canonical_unit,lr.reading_id,
-                lr.numeric_value,bp.systolic,bp.diastolic,lr.recorded_at,lr.source,lr.quality_status
+                lr.numeric_value,lr.raw_value,bp.systolic,bp.diastolic,lr.recorded_at,lr.source,lr.quality_status
             FROM public.vital_type vt LEFT JOIN latest_readings lr USING(vital_type_id)
             LEFT JOIN public.blood_pressure_detail bp ON bp.reading_id=lr.reading_id
             WHERE vt.category='CLINICAL' ORDER BY vt.vital_type_id""", (patient_id,))
@@ -144,7 +144,7 @@ def get_patient_dashboard(
             count(*) FILTER (WHERE due_at<CURRENT_TIMESTAMP) AS overdue_count
             FROM public.follow_up WHERE patient_id=%s AND status='OPEN'""", (patient_id,))
         recent = _all(cur, """SELECT vr.reading_id,vr.vital_type_id,vt.vital_name,vt.canonical_unit,
-            vr.numeric_value,bp.systolic,bp.diastolic,vr.recorded_at,vr.source,vr.quality_status,
+            vr.numeric_value,vr.raw_value,bp.systolic,bp.diastolic,vr.recorded_at,vr.source,vr.quality_status,
             sa.total_steps,ss.duration_minutes
             FROM public.vital_reading vr JOIN public.vital_type vt USING(vital_type_id)
             LEFT JOIN public.blood_pressure_detail bp USING(reading_id)
