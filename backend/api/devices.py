@@ -28,6 +28,7 @@ def get_my_devices(patient_id: int = Depends(get_current_patient)):
                     """
                     SELECT
                         device_id, device_type, device_name,
+                        device_identifier,
                         current_status, battery_level, last_sync_at,
                         sync_timeout_minutes, registered_at
                     FROM public.device

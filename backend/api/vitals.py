@@ -483,6 +483,7 @@ def get_vital_reading_history(
                         st.completeness_status,
                         sl.duration_minutes,
                         vr.recorded_at,
+                        vr.received_at,
                         vr.source,
                         vr.quality_status
                     FROM public.vital_reading AS vr

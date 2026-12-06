@@ -57,6 +57,32 @@ with psycopg.connect(host=os.environ['DB_HOST'],port=os.environ['DB_PORT'],dbnam
         conn.execute('SET LOCAL ROLE vitanex_patient')
         conn.execute("SELECT set_config('app.patient_id',%s,true),set_config('app.clinician_id','',true)",(str(patient),))
         result={table:conn.execute('SELECT count(*) AS n FROM '+table+' WHERE '+column+'=%s',(other,)).fetchone()['n'] for table,column in [('patient','patient_id'),('vital_reading','patient_id'),('notification','recipient_patient_id')]}
+    elif action=='portal_fixture':
+        patient=int(req['patient_id'])
+        tag=req['tag']
+        clinician=conn.execute('SELECT clinician_id FROM patient WHERE patient_id=%s',(patient,)).fetchone()['clinician_id']
+        plan=conn.execute("INSERT INTO monitoring_plan(patient_id,clinician_id,plan_name,start_date,end_date) VALUES (%s,%s,%s,current_date-2,current_date+7) RETURNING plan_id",(patient,clinician,tag)).fetchone()['plan_id']
+        schedule=conn.execute("INSERT INTO monitoring_schedule(plan_id,vital_type_id,frequency_type,scheduled_time,expected_source) VALUES (%s,3,'DAILY','08:00','MANUAL') RETURNING schedule_id",(plan,)).fetchone()['schedule_id']
+        device=conn.execute("INSERT INTO device(patient_id,device_type,device_name,device_identifier,battery_level) VALUES (%s,'PULSE_OXIMETER',%s,%s,87) RETURNING device_id",(patient,tag,tag)).fetchone()['device_id']
+        conn.execute("INSERT INTO device_status_history(device_id,event_type,occurred_at,received_at) SELECT %s,'SYNC_SUCCESS',now()-i*interval '1 minute',now() FROM generate_series(1,53) AS i",(device,))
+        conn.execute("INSERT INTO vital_reading(patient_id,vital_type_id,numeric_value,recorded_at,received_at,source,quality_status) SELECT %s,2,70+i,now()-i*interval '1 minute',now(),'MANUAL','VALID' FROM generate_series(1,53) AS i",(patient,))
+        conn.execute("INSERT INTO follow_up(patient_id,clinician_id,followup_type,description,due_at) VALUES (%s,%s,'REMEASURE',%s,now()+interval '1 day')",(patient,clinician,tag))
+        result={'plan_id':plan,'schedule_id':schedule,'device_id':device,'tag':tag}
+    elif action=='portal_reading':
+        result=conn.execute("""SELECT r.*,b.systolic,b.diastolic,st.activity_date,st.total_steps,st.completeness_status,st.activity_type,sl.sleep_start,sl.sleep_end,sl.duration_minutes,sl.session_type FROM vital_reading r LEFT JOIN blood_pressure_detail b USING(reading_id) LEFT JOIN step_aggregate st USING(reading_id) LEFT JOIN sleep_session sl USING(reading_id) WHERE r.reading_id=%s""",(int(req['id']),)).fetchone()
+        if result:
+            result['contexts']=conn.execute('SELECT context_type,context_value FROM reading_context WHERE reading_id=%s ORDER BY context_type',(int(req['id']),)).fetchall()
+    elif action=='portal_snapshot':
+        patient=int(req['patient_id'])
+        result={
+            'plans':conn.execute('SELECT * FROM monitoring_plan WHERE patient_id=%s ORDER BY plan_id',(patient,)).fetchall(),
+            'schedules':conn.execute('SELECT s.* FROM monitoring_schedule s JOIN monitoring_plan p USING(plan_id) WHERE p.patient_id=%s ORDER BY s.schedule_id',(patient,)).fetchall(),
+            'devices':conn.execute('SELECT * FROM device WHERE patient_id=%s ORDER BY device_id',(patient,)).fetchall(),
+            'events':conn.execute('SELECT e.* FROM device_status_history e JOIN device d USING(device_id) WHERE d.patient_id=%s ORDER BY occurred_at DESC,device_event_id DESC',(patient,)).fetchall(),
+            'readings':conn.execute('SELECT reading_id,vital_type_id,numeric_value,recorded_at FROM vital_reading WHERE patient_id=%s ORDER BY recorded_at DESC,reading_id DESC',(patient,)).fetchall()}
+    elif action=='expire_plan':
+        conn.execute('UPDATE monitoring_plan SET end_date=current_date-1 WHERE patient_id=%s',(int(req['patient_id']),))
+        result=True
     elif action=='notification_status':
         result=conn.execute('SELECT status,read_at FROM notification WHERE notification_id=%s',(int(req['id']),)).fetchone()
     else: raise RuntimeError('Unknown action')

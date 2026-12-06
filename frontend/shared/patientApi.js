@@ -18,6 +18,19 @@ async function request(path, token, {signal, method='GET', body}={}) {
   }
   return result;
 }
+function buildQuery(params = {}) {
+  const query = new URLSearchParams();
+
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      query.set(key, String(value));
+    }
+  });
+
+  const result = query.toString();
+  return result ? `?${result}` : '';
+}
+
 export const patientApi = {
   profile: (token, signal) => request('/patients/me', token, {signal}),
   updateProfile: (token, body) => request('/patients/me', token, {method:'PATCH', body}),
@@ -25,6 +38,43 @@ export const patientApi = {
   markNotificationRead: (token, id) => request(`/my/notifications/${encodeURIComponent(id)}/read`, token, {method:'PATCH'}),
   dashboard: (token, signal) => get('/dashboard', token, signal),
   history: (token, params, signal) => get(`/vitals?${new URLSearchParams(params)}`, token, signal),
+  // Vital type catalog
+  vitalTypes: (token) =>
+    request('/vitals/types', token),
+
+  // Vital entry
+  createVital: (token, body) =>
+    request('/patients/me/vitals', token, {
+      method: 'POST',
+      body,
+    }),
+
+  // Vital history
+  vitalHistory: (token, params = {}) =>
+    request(
+      `/patients/me/vitals${buildQuery(params)}`,
+      token
+    ),
+
+  vitalDetail: (token, readingId) =>
+    request(`/patients/me/vitals/${encodeURIComponent(readingId)}`, token),
+
+  // Monitoring
+  monitoringPlan: (token) =>
+    request('/patients/me/monitoring-plan', token),
+
+  monitoringSchedules: (token) =>
+    request('/patients/me/monitoring-schedules', token),
+
+  // Devices
+  devices: (token) =>
+    request('/patients/me/devices', token),
+
+  deviceStatusHistory: (token, deviceId, params = {}) =>
+    request(
+      `/patients/me/devices/${encodeURIComponent(deviceId)}/status-history${buildQuery(params)}`,
+      token
+    ),
 };
 export async function loadTrend(token, vitalId, signal, hours = 168) {
   if (![24, 168, 720].includes(hours)) throw new Error('Invalid trend period');

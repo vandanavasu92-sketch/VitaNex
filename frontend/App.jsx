@@ -2,16 +2,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { readSession, saveSession, clearSession, sessionExpiry, verifySession } from './shared/authApi.js';
 import ClinicalWorkspace from './clinician/ClinicalWorkspace.jsx';
+import PatientClinical from './patient/PatientClinical.jsx';
 import { patientApi } from './shared/patientApi.js';
 import { ChevronDown, UserRound, LogOut } from 'lucide-react';
 import vitanexIcon from './assets/vitanex-icon.png';
 import PatientDashboard from './patient/PatientDashboard.jsx';
 import PatientProfile from './patient/PatientProfile.jsx';
 import PatientNotifications from './patient/PatientNotifications.jsx';
+import VitalEntry from './patient/VitalEntry.jsx';
+import VitalHistory from './patient/VitalHistory.jsx';
+import MonitoringSchedule from './patient/MonitoringSchedule.jsx';
+import PatientDevices from './patient/PatientDevices.jsx';
 import './patient/patient.css';
 import LoginPage from './auth/LoginPage.jsx';
 
-const patientRoutes = {Home:'/patient/dashboard', 'My Profile':'/patient/profile', Notifications:'/patient/notifications'};
+const patientRoutes = {Home:'/patient/dashboard', 'My Profile':'/patient/profile', Notifications:'/patient/notifications', 'Add Reading':'/patient/vitals/new', History:'/patient/vitals/history', 'My Plan':'/patient/monitoring-plan', Devices:'/patient/devices', 'My Follow-ups':'/patient/follow-ups'};
 const landing = role => role === 'PATIENT' ? patientRoutes.Home : '/clinician';
 
 export default function App() {
@@ -85,7 +90,7 @@ export default function App() {
     return <PatientPortal key={session.access_token} token={session.access_token} page={page} onSignOut={signOut}/>;
   }
   if (location.pathname !== '/clinician') return <Navigate to="/clinician" replace/>;
-  return <div><div className="pd"><div className="pd-content" style={{display:'flex',justifyContent:'flex-end',paddingBlock:12}}><button type="button" onClick={signOut}>Sign out</button></div></div><ClinicalWorkspace key={session.access_token} token={session.access_token}/></div>;
+  return <div className="vn-clinician-shell"><div className="pd vn-clinician-toolbar"><div className="pd-content" style={{display:'flex',justifyContent:'flex-end',paddingBlock:12}}><button type="button" onClick={signOut}>Sign out</button></div></div><ClinicalWorkspace key={session.access_token} token={session.access_token}/></div>;
 }
 
 function PatientPortal({token, page, onSignOut}) {
@@ -106,10 +111,11 @@ function PatientPortal({token, page, onSignOut}) {
     if (patientRoutes[next]) { setNotice(''); navigateTo(patientRoutes[next]); }
     else setNotice(`${next} will be connected during patient page integration.`);
   }
-  return <div className="pd">
+  return <div className="pd pd-patient-portal">
     <PatientHeader patient={patient} page={page} onNavigate={navigate}/>
     {notice && <div className="pd-content pd-portal-notice"><div className="pd-notice" role="status">{notice} <button onClick={()=>setNotice('')}>Dismiss</button></div></div>}
-    {page === 'Home' ? <PatientDashboard token={token} onNavigate={navigate} onPatientLoaded={setPatient}/> : page === 'My Profile' ? <PatientProfile token={token} onPatientLoaded={setPatient}/> : <PatientNotifications token={token}/>}
+    {page === 'Home' ? <PatientDashboard token={token} onNavigate={navigate} onPatientLoaded={setPatient}/> : page === 'My Profile' ? <PatientProfile token={token} onPatientLoaded={setPatient}/> : page === 'Notifications' ? <PatientNotifications token={token}/> : page === 'Add Reading' ? <VitalEntry token={token} onViewHistory={()=>navigate('History')}/> : page === 'History' ? <VitalHistory token={token}/> : page === 'My Plan' ? <MonitoringSchedule token={token}/> : page === 'My Follow-ups' ? <PatientClinical token={token}/> : <PatientDevices token={token}/>}
+    <footer className="pd-portal-footer">VitaNex · Demonstration only · Not for emergencies. Seek immediate medical help for severe symptoms.</footer>
   </div>;
 }
 

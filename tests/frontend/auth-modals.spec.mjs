@@ -145,3 +145,87 @@ test('DATA-04 responsive patient pages stay within viewport',async({page})=>{
    }
  }
 });
+
+// Integrated patient portal: real browser submissions, real HTTP and independent SQL.
+const localMinute = (offset) => {const d=new Date(Date.now()+offset*60000); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,16);};
+async function portalOpen(page,name,heading){await nav(page,name).click();await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible();await expect(page.locator('.pd-portal-footer')).toBeVisible();}
+// Match the Field's visible caption, not the implicit label's combined text.
+function entryField(page,label){return page.locator('form label.vp-field').filter({has:page.locator('span').filter({hasText:new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')})});}
+async function selectEntry(page,label,value){const select=entryField(page,label).locator('select');await expect(select).toHaveCount(1,{timeout:10000});await select.selectOption(String(value),{timeout:10000});await expect(select).toHaveValue(String(value));}
+async function selectMeasurement(page,id){await selectEntry(page,'Measurement type',id);}
+const portalCases=[
+ {id:1,fields:{'Systolic (mmHg)':'123','Diastolic (mmHg)':'79'}, expected:{systolic:123,diastolic:79}, display:'123/79 mmHg'},
+ {id:2,numeric:'83.25'}, {id:3,numeric:'100'}, {id:4,numeric:'109.5'},
+ {id:4,raw:'HI'}, {id:4,raw:'LO'}, {id:5,numeric:'36.65'}, {id:6,numeric:'71.5'}, {id:7,numeric:'17'},
+ {id:8,fields:{'Total steps':'4321'},expected:{total_steps:4321,completeness_status:'COMPLETE'},display:'4321 steps'},
+ {id:9,fields:{},expected:{duration_minutes:420},display:'420 minutes'}
+];
+for(const [index,c] of portalCases.entries()) test(`M2-VITAL-${index+1} type ${c.id}${c.raw?' '+c.raw:''}: UI → POST → SQL → history and detail`,async({page,request})=>{
+ test.setTimeout(90000);
+ const {p,b}=await patientLogin(page);
+ await portalOpen(page,'Add Reading','Add a reading'); await selectMeasurement(page,c.id);
+ for(const [label,value] of Object.entries(c.fields||{})) await page.getByLabel(label,{exact:true}).fill(value);
+ if(c.numeric) await page.locator('form input[type=number]').fill(c.numeric);
+ if(c.raw){await selectEntry(page,'Glucose reading format','RAW');await selectEntry(page,'Device display',c.raw);}
+ if(c.id===9){await page.getByLabel('Sleep start',{exact:true}).fill(localMinute(-480));await page.getByLabel('Sleep end',{exact:true}).fill(localMinute(-60));}
+ await page.getByLabel('Measured at',{exact:true}).fill(localMinute(-5));
+ const response=await post(page,'/api/patients/me/vitals',page.getByRole('button',{name:'Submit reading',exact:true}),201);
+ const id=(await response.json()).reading_id;
+ await expect(page.locator('.vp-success')).toContainText('Vital reading created successfully');
+ const sql=db('portal_reading',{id});expect(sql).toMatchObject({patient_id:p.account_id,vital_type_id:c.id,source:'MANUAL',quality_status:'VALID',...c.expected});
+ if(c.numeric)expect(Number(sql.numeric_value)).toBe(Number(c.numeric));
+ if(c.raw)expect(sql).toMatchObject({raw_value:c.raw,numeric_value:null});
+ expect(new Date(sql.received_at).getTime()).toBeGreaterThanOrEqual(new Date(sql.recorded_at).getTime());
+ const detail=await getJson(request,b,`/patients/me/vitals/${id}`);
+ for(const key of ['reading_id','vital_type_id','source','quality_status','raw_value','systolic','diastolic','total_steps','duration_minutes','completeness_status'])expect(detail[key]??null,key).toEqual(sql[key]??null);
+ if(c.numeric)expect(Number(detail.numeric_value)).toBe(Number(sql.numeric_value));
+ expect(iso(detail.received_at)).toBe(iso(sql.received_at));expect(iso(detail.recorded_at)).toBe(iso(sql.recorded_at));
+ if(c.id<=7&&!c.raw){const dash=await getJson(request,b,'/patients/me/dashboard');expect(dash.latest_vitals.find(x=>x.vital_type_id===c.id)?.reading_id).toBe(id);}
+ const history=await getJson(request,b,`/patients/me/vitals?vital_type_id=${c.id}`);expect(history.items.map(x=>x.reading_id)).toEqual([id]);
+ await portalOpen(page,'History','Reading history');await page.locator('#history-vital-type').selectOption(String(c.id));
+ const row=page.locator('.vp-history-table tbody tr');await expect(row).toHaveCount(1);await expect(row).toContainText(detail.vital_name);
+ const display=c.display||`${detail.raw_value??detail.numeric_value} ${detail.canonical_unit}`;
+ await expect(row).toContainText(display);await row.getByRole('button').click();
+ const section=page.locator('section').filter({has:page.getByRole('heading',{name:'Reading details',exact:true})});await expect(section).toContainText(display);
+ await section.getByRole('button',{name:'Close details'}).click();await expect(page.getByRole('heading',{name:'Reading details'})).toHaveCount(0);
+});
+
+test('M2-PORTAL-01 empty states and API empty responses',async({page,request})=>{
+ const {b}=await patientLogin(page);
+ await portalOpen(page,'History','Reading history');await expect(page.getByText('No readings found for the selected filters.')).toBeVisible();
+ await portalOpen(page,'My Plan','My monitoring plan');await expect(page.getByText(/You do not currently have an active monitoring plan/)).toBeVisible();
+ await portalOpen(page,'Devices','My devices');await expect(page.getByText('No monitoring devices have been assigned to you.')).toBeVisible();
+ expect((await getJson(request,b,'/patients/me/vitals')).items).toEqual([]);expect(await getJson(request,b,'/patients/me/devices')).toEqual([]);expect((await api(request,b,'/patients/me/monitoring-plan')).status()).toBe(404);
+});
+
+test('M2-PORTAL-02 plan/schedule, device events, history pagination and expired plan: SQL → API → UI',async({page,request})=>{
+ test.setTimeout(90000);const {p,b}=await patientLogin(page);const f=db('portal_fixture',{patient_id:p.account_id,tag:'Portal-'+randomUUID()});const s=db('portal_snapshot',{patient_id:p.account_id});
+ const plan=await getJson(request,b,'/patients/me/monitoring-plan');expect(plan.plan_id).toBe(f.plan_id);expect(plan.start_date).toBe(s.plans[0].start_date);expect(plan.end_date).toBe(s.plans[0].end_date);
+ const schedules=await getJson(request,b,'/patients/me/monitoring-schedules');expect(schedules.map(x=>x.schedule_id)).toEqual(s.schedules.map(x=>x.schedule_id));
+ await portalOpen(page,'My Plan','My monitoring plan');await expect(page.locator('.vp-monitoring-table tbody tr')).toHaveCount(1);await expect(page.locator('.vp-monitoring-table tbody tr')).toContainText(/SpO|Oxygen/i);
+ db('expire_plan',{patient_id:p.account_id});await page.reload();await expect(page.getByText('Plan ended',{exact:true})).toBeVisible();
+ const devices=await getJson(request,b,'/patients/me/devices');expect(devices).toHaveLength(1);expect(devices[0]).toMatchObject({device_id:f.device_id,device_identifier:f.tag,battery_level:87});
+ await portalOpen(page,'Devices','My devices');await page.locator('.vp-device-card').filter({hasText:f.tag}).click();await expect(page.getByRole('heading',{name:'Device status history'})).toBeVisible();await expect(page.locator('.vp-device-history').getByText('Device ID: '+f.tag,{exact:true})).toBeVisible();
+ const events=await getJson(request,b,`/patients/me/devices/${f.device_id}/status-history?limit=100`);expect(events.map(x=>x.device_event_id)).toEqual(s.events.map(x=>x.device_event_id));
+ await expect(page.locator('.vp-device-history-table tbody tr')).toHaveCount(50);await page.getByRole('button',{name:'Next →'}).click();await expect(page.locator('.vp-device-history-table tbody tr')).toHaveCount(3);await page.getByRole('button',{name:'← Previous'}).click();await expect(page.locator('.vp-device-history-table tbody tr')).toHaveCount(50);
+ await portalOpen(page,'History','Reading history');const first=await getJson(request,b,'/patients/me/vitals?limit=50');expect(first.items.map(x=>x.reading_id)).toEqual(s.readings.slice(0,50).map(x=>x.reading_id));expect(first.has_more).toBe(true);
+ const second=await getJson(request,b,`/patients/me/vitals?limit=50&cursor=${encodeURIComponent(first.next_cursor)}`);expect(second.items.map(x=>x.reading_id)).toEqual(s.readings.slice(50).map(x=>x.reading_id));expect(second.has_more).toBe(false);
+ await expect(page.locator('.vp-history-table tbody tr')).toHaveCount(50);await page.getByRole('button',{name:'Next →'}).click();await expect(page.locator('.vp-history-table tbody tr')).toHaveCount(3);await page.getByRole('button',{name:'← Previous'}).click();await expect(page.locator('.vp-history-table tbody tr')).toHaveCount(50);
+});
+
+test('M2-PORTAL-03 device submission, context, invalid input and isolation',async({page,request})=>{
+ test.setTimeout(90000);const other=await create(page);const foreign=db('portal_fixture',{patient_id:other.account_id,tag:'Foreign-'+randomUUID()});const {p,b}=await patientLogin(page);const f=db('portal_fixture',{patient_id:p.account_id,tag:'Own-'+randomUUID()});
+ await portalOpen(page,'Add Reading','Add a reading');await selectMeasurement(page,3);await selectEntry(page,'Reading source','DEVICE');await selectEntry(page,'Select device',String(f.device_id));await page.locator('form input[type=number]').fill('98.5');
+ const res=await post(page,'/api/patients/me/vitals',page.getByRole('button',{name:'Submit reading'}),201);const id=(await res.json()).reading_id;expect(db('portal_reading',{id})).toMatchObject({patient_id:p.account_id,device_id:f.device_id,source:'DEVICE'});
+ await selectMeasurement(page,1);await selectEntry(page,'Reading source','MANUAL');await page.getByLabel('Systolic (mmHg)').fill('70');await page.getByLabel('Diastolic (mmHg)').fill('80');const before=db('portal_snapshot',{patient_id:p.account_id}).readings;await page.getByRole('button',{name:'Submit reading'}).click();await expect(page.getByRole('alert')).toContainText('Systolic pressure must be greater');expect(db('portal_snapshot',{patient_id:p.account_id}).readings).toEqual(before);
+ await page.getByLabel('Systolic (mmHg)').fill('124');await page.getByLabel('Diastolic (mmHg)').fill('82');await selectEntry(page,'Posture','SEATED');const bp=await post(page,'/api/patients/me/vitals',page.getByRole('button',{name:'Submit reading'}),201);expect(db('portal_reading',{id:(await bp.json()).reading_id}).contexts).toEqual([{context_type:'POSTURE',context_value:'SEATED'}]);
+ const headers={Authorization:`Bearer ${b.access_token}`};const payload={vital_type_id:3,numeric_value:98,recorded_at:new Date(Date.now()-60000).toISOString(),source:'DEVICE',device_id:foreign.device_id};const snapshot=db('portal_snapshot',{patient_id:p.account_id}).readings;
+ for(const [body,status] of [[payload,404],[{...payload,numeric_value:101},422]])expect((await request.post('/api/patients/me/vitals',{headers,data:body})).status()).toBe(status);
+ expect(db('portal_snapshot',{patient_id:p.account_id}).readings).toEqual(snapshot);expect((await api(request,b,`/patients/me/devices/${foreign.device_id}/status-history`)).status()).toBe(404);expect((await api(request,b,`/patients/me/vitals/${db('portal_snapshot',{patient_id:other.account_id}).readings[0].reading_id}`)).status()).toBe(404);
+ for(const path of ['/patients/me/vitals','/patients/me/devices','/patients/me/monitoring-plan','/patients/me/monitoring-schedules'])expect((await request.get('/api'+path)).status()).toBe(401);
+ expect((await api(request,b,'/patients/me/vitals?limit=0')).status()).toBe(422);expect((await api(request,b,'/patients/me/vitals?cursor=bad')).status()).toBe(422);
+});
+
+test('M3-SMOKE-01 existing patient follow-up page and API read-only access',async({page,request})=>{
+ const {p,b}=await patientLogin(page);const f=db('portal_fixture',{patient_id:p.account_id,tag:'Care-'+randomUUID()});await portalOpen(page,'My Follow-ups','My care updates');await expect(page.getByText(f.tag,{exact:true})).toBeVisible();const follow=await getJson(request,b,'/my/follow-ups');const item=follow.find(x=>x.description===f.tag);expect(item).toBeTruthy();expect(item.status).toBe('OPEN');const r=await request.patch(`/api/follow-ups/${item.followup_id}`,{headers:{Authorization:`Bearer ${b.access_token}`},data:{status:'COMPLETED'}});expect(r.status()).toBe(401);
+});

@@ -1,9 +1,9 @@
 /* Patient portal — scoped shared styles. */
 .pd,.pd *{box-sizing:border-box}
 .pd{min-height:100vh;background:#f3f6f4;color:#142e30;font:15px/1.5 Arial,Helvetica,sans-serif}
-.pd button,.pd select{font:inherit;color:inherit;cursor:pointer;border:1px solid #d5e1de;border-radius:12px;background:#fff;padding:9px 14px;font-size:14px}
-.pd button:hover{background:#edf5f3}
-.pd button:focus-visible,.pd select:focus-visible{outline:3px solid #168b83;outline-offset:2px}
+.pd button:not(:where(.vp-page *)),.pd select:not(:where(.vp-page *)){font:inherit;color:inherit;cursor:pointer;border:1px solid #d5e1de;border-radius:12px;background:#fff;padding:9px 14px;font-size:14px}
+.pd button:not(:where(.vp-page *)):hover{background:#edf5f3}
+.pd button:not(:where(.vp-page *)):focus-visible,.pd select:not(:where(.vp-page *)):focus-visible{outline:3px solid #168b83;outline-offset:2px}
 .pd-topbar{min-height:88px;background:#fff;border-bottom:1px solid #d9e3df;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:24px;padding:16px clamp(20px,3.2vw,50px)}
 .pd-brand{display:flex;align-items:center;gap:10px;flex-shrink:0;line-height:1.2}
 .pd-logo{display:block;width:48px;height:48px;object-fit:contain;flex-shrink:0}
@@ -107,7 +107,7 @@
 
 /* Reference proportions: full-width white header, centered inner grid, compact portal. */
 .pd{font-size:13px;line-height:1.45}
-.pd button,.pd select{font-size:13px;padding:7px 11px;border-radius:10px}
+.pd button:not(:where(.vp-page *)),.pd select:not(:where(.vp-page *)){font-size:13px;padding:7px 11px;border-radius:10px}
 .pd-topbar{min-height:74px;padding:12px max(20px, calc((100% - 1140px)/2));gap:14px;grid-template-columns:auto minmax(0,1fr) auto}
 .pd-brand{gap:8px}
 .pd-logo{width:40px;height:40px}
@@ -188,7 +188,7 @@
 .pd-form-actions{display:flex;gap:8px;margin-top:12px}
 .pd .pd-primary{background:#006b65;color:#fff;border-color:#006b65}
 .pd .pd-primary:hover{background:#005650}
-.pd button:disabled{opacity:.55;cursor:not-allowed}
+.pd button:not(:where(.vp-page *)):disabled{opacity:.55;cursor:not-allowed}
 .pd-feedback{margin-bottom:12px;padding:10px 14px;border-radius:8px}
 .pd-feedback-error{color:#991b1b;background:#fef2f2;border:1px solid #fecaca}
 .pd-notification-panel{padding:16px}
@@ -227,3 +227,971 @@
 .pd .pd-notification-actions .pd-read-date{margin:0;font-size:12px}
 .pd .pd-notification-item:last-child{padding-bottom:3px}
 @media(max-width:1120px){.pd .pd-account{grid-column:2;grid-row:1}}
+
+
+/* Member 2 patient portal screens */
+/* Shared patient portal styling */
+
+.vp-page {
+  --vp-bg: #F5F7F4;
+  --vp-surface: #FFFFFF;
+  --vp-line: #DDE6E2;
+  --vp-teal-dark: #12302D;
+  --vp-teal: #1F5F5B;
+  --vp-teal-light: #4A8B87;
+  --vp-teal-soft: #E3EFEC;
+  --vp-amber: #B9782C;
+  --vp-amber-bg: #FBF0E1;
+  --vp-red: #A8392F;
+  --vp-red-bg: #FAE7E4;
+  --vp-text: #1C2B29;
+  --vp-muted: #5C6E6B;
+
+  box-sizing: border-box;
+  max-width: 1110px;
+  margin: 0 auto;
+  padding: 28px 25px 60px;
+  background: var(--vp-bg);
+  color: var(--vp-text);
+  font: 15px 'IBM Plex Sans', Arial, sans-serif;
+}
+
+.vp-page *,
+.vp-page *::before,
+.vp-page *::after {
+  box-sizing: border-box;
+}
+
+/* Page headings */
+
+.vp-heading {
+  margin-bottom: 18px;
+}
+
+.vp-eyebrow {
+  margin: 0 0 9px;
+  color: var(--vp-teal);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 1.7px;
+  text-transform: uppercase;
+}
+
+.vp-page h1 {
+  margin: 0 0 8px;
+  color: var(--vp-teal-dark);
+  font-size: 29px;
+  letter-spacing: -1.5px;
+}
+
+.vp-page h2 {
+  margin: 0 0 12px;
+  color: var(--vp-teal-dark);
+  font-size: 16px;
+  letter-spacing: -0.5px;
+}
+
+.vp-page h3 {
+  margin: 0 0 7px;
+  color: var(--vp-teal-dark);
+  font-size: 15px;
+}
+
+.vp-sub {
+  margin: 0;
+  color: var(--vp-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.vp-sub + .vp-sub {
+  margin-top: 12px;
+}
+
+/* Layout and panels */
+
+.vp-grid-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.vp-panel {
+  min-width: 0;
+  padding: 18px;
+  background: var(--vp-surface);
+  border: 1px solid var(--vp-line);
+  border-radius: 13px;
+  box-shadow: 0 7px 24px rgba(18, 48, 45, 0.035);
+}
+
+.vp-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.vp-panel-head h2 {
+  margin: 0;
+}
+
+.vp-section {
+  margin-top: 15px;
+}
+
+.vp-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vp-divider {
+  height: 1px;
+  margin: 18px 0;
+  background: var(--vp-line);
+}
+
+/* Form controls */
+
+.vp-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.vp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--vp-teal-dark);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.vp-page input,
+.vp-page select,
+.vp-page textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--vp-line);
+  border-radius: 8px;
+  background: var(--vp-surface);
+  color: var(--vp-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.vp-page input:focus,
+.vp-page select:focus,
+.vp-page textarea:focus {
+  outline: 2px solid var(--vp-teal-light);
+  outline-offset: 1px;
+}
+
+.vp-page input::placeholder {
+  color: var(--vp-muted);
+  opacity: 0.8;
+}
+
+.vp-page textarea {
+  min-height: 108px;
+  resize: vertical;
+}
+
+.vp-page fieldset:disabled {
+  opacity: 0.75;
+}
+
+/* Buttons and navigation */
+
+.vp-btn {
+  display: inline-block;
+  padding: 9px 13px;
+  border: 1px solid var(--vp-teal);
+  border-radius: 10px;
+  background: var(--vp-teal);
+  color: var(--vp-surface);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+  text-align: center;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.vp-btn:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.vp-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.vp-btn-secondary {
+  background: var(--vp-surface);
+  color: var(--vp-teal);
+  border-color: var(--vp-line);
+}
+
+.vp-link {
+  display: inline-block;
+  margin-top: 15px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vp-teal);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.vp-link:hover {
+  text-decoration: underline;
+}
+
+.vp-btn:focus-visible,
+.vp-link:focus-visible {
+  outline: 2px solid var(--vp-teal-light);
+  outline-offset: 3px;
+}
+
+/* Information and feedback */
+
+.vp-note,
+.vp-error,
+.vp-success {
+  padding: 12px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.vp-note {
+  background: var(--vp-teal-soft);
+  color: var(--vp-teal-dark);
+}
+
+.vp-error {
+  background: var(--vp-red-bg);
+  color: var(--vp-red);
+  border: 1px solid rgba(168, 57, 47, 0.2);
+}
+
+.vp-success {
+  background: var(--vp-teal-soft);
+  color: var(--vp-teal-dark);
+  border: 1px solid var(--vp-teal-light);
+}
+
+.vp-pill {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 100px;
+  background: var(--vp-teal-soft);
+  color: var(--vp-teal);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.vp-pill-warning {
+  background: var(--vp-amber-bg);
+  color: var(--vp-amber);
+}
+
+.vp-pill-danger {
+  background: var(--vp-red-bg);
+  color: var(--vp-red);
+}
+
+/* Reading charts */
+
+.vp-chart {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  padding-top: 4px;
+  border-radius: 12px;
+  color: var(--vp-muted);
+}
+
+.vp-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 240px;
+}
+
+.vp-chart polyline {
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* Shared patient tables */
+
+.vp-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.vp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.vp-table th {
+  padding: 10px;
+  border-bottom: 1px solid var(--vp-line);
+  color: var(--vp-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-align: left;
+}
+
+.vp-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--vp-line);
+  vertical-align: middle;
+}
+
+.vp-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.vp-table tbody tr:hover {
+  background: var(--vp-bg);
+}
+
+/* Footer */
+
+.vp-footer {
+  margin-top: 36px;
+  color: var(--vp-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* Responsive layout */
+
+@media (max-width: 750px) {
+  .vp-page {
+    padding: 22px;
+  }
+
+  .vp-grid-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vp-page h1 {
+    font-size: 25px;
+  }
+
+  .vp-panel {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .vp-page {
+    padding: 15px;
+  }
+
+  .vp-panel {
+    padding: 14px;
+  }
+
+  .vp-chart {
+    overflow-x: auto;
+  }
+
+  .vp-chart svg {
+    min-width: 420px;
+  }
+}
+
+/* Reading history */
+
+.vp-history-page {
+  max-width: 1216px;
+}
+
+.vp-history-page .vp-heading {
+  margin-bottom: 34px;
+}
+
+.vp-history-page .vp-panel {
+  padding: 20px;
+  border-radius: 15px;
+}
+
+.vp-history-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 6px;
+}
+
+.vp-history-filters select {
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+
+.vp-history-table-wrap {
+  width: 100%;
+  max-height: 440px;
+  overflow: auto;
+}
+
+.vp-history-table {
+  font-size: 14px;
+}
+
+.vp-history-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--vp-surface);
+}
+
+.vp-history-table td {
+  padding: 13px 10px;
+}
+
+.vp-history-table tbody tr {
+  cursor: pointer;
+}
+
+.vp-history-table tbody tr:focus-within {
+  background: var(--vp-teal-soft);
+}
+
+.vp-history-reading-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vp-history-reading-link:focus-visible {
+  outline: 2px solid var(--vp-teal-light);
+  outline-offset: 3px;
+}
+
+.vp-history-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--vp-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .vp-history-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vp-history-table {
+    min-width: 650px;
+  }
+}
+
+/* Reading details panel */
+
+.vp-history-page .vp-panel + .vp-panel {
+  margin-top: 16px;
+}
+
+.vp-history-page .vp-panel + .vp-panel .vp-table {
+  table-layout: fixed;
+}
+
+.vp-history-page .vp-panel + .vp-panel .vp-table th {
+  width: 40%;
+}
+
+.vp-history-page .vp-panel + .vp-panel h3 {
+  margin-top: 20px;
+}
+
+.vp-history-page .vp-panel + .vp-panel .vp-link {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+/* Monitoring schedule */
+
+.vp-monitoring-page {
+  max-width: 1216px;
+}
+
+.vp-monitoring-page .vp-heading {
+  margin-bottom: 34px;
+}
+
+.vp-monitoring-page .vp-panel {
+  padding: 20px;
+  border-radius: 15px;
+}
+
+.vp-monitoring-table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 14px;
+}
+
+.vp-monitoring-table th:first-child {
+  width: 30%;
+}
+
+.vp-monitoring-table th:nth-child(2) {
+  width: 40%;
+}
+
+.vp-monitoring-table th:nth-child(3) {
+  width: 30%;
+}
+
+.vp-monitoring-table td {
+  padding: 14px 10px;
+  vertical-align: middle;
+}
+
+.vp-monitoring-table td .vp-sub {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.vp-monitoring-note {
+  margin-top: 18px;
+  background: var(--vp-teal-soft);
+  color: var(--vp-teal-dark);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+@media (max-width: 600px) {
+  .vp-monitoring-table {
+    min-width: 540px;
+  }
+}
+
+/* Patient devices */
+
+.vp-devices-page {
+  max-width: 1216px;
+}
+
+.vp-devices-page .vp-heading {
+  margin-bottom: 34px;
+}
+
+.vp-devices-page .vp-panel {
+  padding: 20px;
+  border-radius: 15px;
+}
+
+.vp-device-list {
+  margin-top: 12px;
+}
+
+.vp-device-card {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  width: 100%;
+  padding: 16px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--vp-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.vp-device-card:hover,
+.vp-device-card-selected {
+  background: var(--vp-teal-soft);
+}
+
+.vp-device-card:focus-visible {
+  outline: 2px solid var(--vp-teal);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.vp-device-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 130px;
+  width: 130px;
+  height: 118px;
+  background: var(--vp-bg);
+  border-radius: 14px;
+}
+
+.vp-device-illustration {
+  display: block;
+  width: 110px;
+  height: 110px;
+}
+
+.vp-device-information {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vp-device-information h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.vp-device-meta {
+  margin-top: 5px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--vp-muted);
+}
+
+/* Device status indicators */
+
+.vp-device-status-connected {
+  color: var(--vp-teal);
+  font-weight: 600;
+}
+
+.vp-device-status-disconnected {
+  color: var(--vp-muted);
+  font-weight: 600;
+}
+
+.vp-device-status-warning {
+  color: var(--vp-amber);
+  font-weight: 600;
+}
+
+.vp-device-status-error {
+  color: var(--vp-red);
+  font-weight: 600;
+}
+
+/* Device status history */
+
+.vp-device-history {
+  margin-top: 16px;
+}
+
+.vp-device-history .vp-link {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+
+.vp-device-detail-summary {
+  background: var(--vp-bg);
+  padding: 14px 16px;
+  border-radius: 10px;
+  margin-bottom: 18px;
+}
+
+.vp-device-detail-summary h3 {
+  margin: 0 0 8px;
+}
+
+.vp-device-detail-summary p {
+  margin: 4px 0;
+}
+
+.vp-device-history-table-wrap {
+  width: 100%;
+  max-height: 440px;
+  overflow: auto;
+}
+
+.vp-device-history-table {
+  width: 100%;
+  font-size: 14px;
+}
+
+.vp-device-history-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--vp-surface);
+}
+
+.vp-device-history-table td {
+  padding: 13px 10px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.vp-device-history-table th:first-child {
+  width: 20%;
+}
+
+.vp-device-history-table th:nth-child(2),
+.vp-device-history-table th:nth-child(3) {
+  width: 25%;
+}
+
+.vp-device-history-table th:nth-child(4) {
+  width: 30%;
+}
+
+/* Device history pagination */
+
+.vp-device-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--vp-muted);
+  font-size: 13px;
+}
+
+.vp-device-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vp-device-pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Responsive device layout */
+
+@media (max-width: 600px) {
+  .vp-device-card {
+    gap: 14px;
+    padding: 14px 6px;
+  }
+
+  .vp-device-image {
+    flex-basis: 90px;
+    width: 90px;
+    height: 90px;
+  }
+
+  .vp-device-illustration {
+    width: 80px;
+    height: 80px;
+  }
+
+  .vp-device-information h3 {
+    font-size: 14px;
+  }
+
+  .vp-device-meta {
+    font-size: 12px;
+  }
+
+  .vp-device-history-table {
+    min-width: 700px;
+  }
+
+  .vp-device-pagination {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* Expandable device history */
+
+.vp-device-chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--vp-teal);
+  transition: transform 0.2s ease;
+}
+
+.vp-device-chevron-expanded {
+  transform: rotate(180deg);
+}
+
+.vp-device-card-selected {
+  border-radius: 10px 10px 0 0;
+}
+
+.vp-device-history-inline {
+  margin: 0 0 16px;
+  padding: 20px;
+  border: 1px solid var(--vp-line);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--vp-surface);
+}
+
+.vp-device-history-inline h2 {
+  margin-top: 0;
+}
+
+.vp-device-history-inline .vp-device-detail-summary {
+  margin-top: 8px;
+}
+
+.vp-device-history-inline .vp-device-history-table-wrap {
+  max-height: 360px;
+}
+
+@media (max-width: 600px) {
+  .vp-device-history-inline {
+    padding: 12px;
+  }
+
+  .vp-device-chevron {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vp-device-chevron {
+    transition: none;
+  }
+}
+
+/* Integrated portal readability and consistent page/footer alignment. */
+.pd-patient-portal{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;font-size:15px;line-height:1.5}
+.pd-patient-portal>.pd-topbar{flex-shrink:0}
+.pd-patient-portal>.pd-content:not(.pd-portal-notice),.pd-patient-portal>.vp-page{flex:1 0 auto;width:100%;max-width:1180px;min-width:0;margin:0 auto;padding:26px 20px 24px}
+.pd-patient-portal>.vp-page{background:transparent;font:inherit}
+.pd-portal-footer{width:100%;max-width:1180px;margin:auto auto 0;padding:12px 20px 22px;color:#526b6e;font-size:12px;line-height:1.6}
+.pd-patient-portal .pd-nav button{font-size:14px}
+.pd-patient-portal .pd-banner>div{font-size:12px}
+.pd-patient-portal .pd-banner h1{font-size:26px}
+.pd-patient-portal .pd-banner button,.pd-patient-portal .pd-card button{font-size:14px}
+.pd-patient-portal .pd-section-title{font-size:17px}
+.pd-patient-portal .pd-card h2{font-size:18px}
+.pd-patient-portal .pd-card h3{font-size:16px}
+.pd-patient-portal .pd-stat{font-size:25px}
+.pd-patient-portal .pd-vital-label,.pd-patient-portal .pd-three .pd-card>p:last-child,.pd-patient-portal .pd-summary .pd-card>p:first-child{font-size:14px}
+.pd-patient-portal .pd-detail dt,.pd-patient-portal .pd-notification-meta,.pd-patient-portal .pd-notification-actions .pd-read-date{font-size:13px}
+.pd-patient-portal .pd-detail dd,.pd-patient-portal .pd-notification-item p{font-size:15px}
+.pd-patient-portal .pd-page-heading h1{font-size:27px}
+.pd-patient-portal .pd-card .pd-dates{font-size:13px}
+.pd-patient-portal .pd-chart-header select{font-size:14px;min-width:160px;min-height:38px;padding:7px 10px;border:1px solid #aabfbb;border-radius:9px}
+.pd-patient-portal .pd-periods button{font-size:13px;padding:6px 10px}
+.pd-patient-portal .pd-chart{height:240px}
+.pd-patient-portal .pd-bottom>.pd-card:last-child{display:flex;flex-direction:column;align-items:stretch}
+.pd-patient-portal .pd-bottom>.pd-card:last-child>.pd-link{margin-top:auto;padding-top:12px;align-self:flex-start;text-align:left}
+.pd-patient-portal .pd-actions>.pd-card>button{margin-top:auto}
+.pd-patient-portal .vp-page h1{font-size:29px}
+.pd-patient-portal .vp-page h2{font-size:18px}
+.pd-patient-portal .vp-page h3{font-size:16px}
+.pd-patient-portal .vp-field,.pd-patient-portal .vp-btn,.pd-patient-portal .vp-link,.pd-patient-portal .vp-sub,.pd-patient-portal .vp-note,.pd-patient-portal .vp-error,.pd-patient-portal .vp-success{font-size:14px}
+.pd-patient-portal .vp-page input,.pd-patient-portal .vp-page select,.pd-patient-portal .vp-page textarea{font-size:15px}
+.pd-patient-portal .vp-page select{min-height:42px;border:1px solid #aabfbb}
+.pd-patient-portal .vp-table{font-size:15px}
+.pd-patient-portal .vp-table th{font-size:13px}
+.pd-patient-portal .vp-monitoring-table td .vp-sub,.pd-patient-portal .vp-history-pagination,.pd-patient-portal .vp-device-pagination{font-size:14px}
+.pd-patient-portal .vp-chart svg{max-height:280px}
+/* Progressive enhancement: Chromium supports styled native select popovers.
+   Other browsers retain standard native select behavior and keyboard support. */
+@supports (appearance: base-select){
+  .pd-patient-portal .pd-chart-header select,.pd-patient-portal .vp-page select{appearance:base-select}
+  .pd-patient-portal .pd-chart-header select::picker(select),.pd-patient-portal .vp-page select::picker(select){appearance:base-select;background:#fff;color:#142e30;border:1px solid #aabfbb;border-radius:9px;box-shadow:0 8px 20px rgba(22,48,44,.14);max-height:min(320px,45dvh);overflow-y:auto;padding:4px}
+  .pd-patient-portal .pd-chart-header select option,.pd-patient-portal .vp-page select option{padding:8px 10px;min-height:34px;border-radius:5px;white-space:normal}
+  .pd-patient-portal .pd-chart-header select option:hover,.pd-patient-portal .vp-page select option:hover{background:#e3efec}
+  .pd-patient-portal .pd-chart-header select option:checked,.pd-patient-portal .vp-page select option:checked{background:#dfede9;color:#075a56}
+}
+@media(max-width:760px){
+  .pd-patient-portal>.pd-content:not(.pd-portal-notice),.pd-patient-portal>.vp-page{padding:18px 14px 20px}
+  .pd-portal-footer{padding:12px 14px 20px}
+  .pd-patient-portal .pd-chart{height:230px}
+  .pd-patient-portal .pd-actions>.pd-card>button{margin-top:12px}
+  .pd-patient-portal .pd-banner h1,.pd-patient-portal .pd-page-heading h1,.pd-patient-portal .vp-page h1{font-size:25px}
+}
+@media(max-width:480px){
+  .pd-patient-portal .pd-chart-header select{width:100%;min-width:0}
+  .pd-patient-portal .pd-nav button{font-size:13px}
+}
+
+/* Original mockup proportions: presentation only. Keep existing content and palette. */
+.pd-patient-portal{font-size:16px;line-height:1.55}
+.pd-patient-portal>.pd-topbar{min-height:88px;padding:14px max(24px,calc((100% - 1360px)/2));gap:20px}
+.pd-patient-portal .pd-logo{width:46px;height:46px}
+.pd-patient-portal .pd-brand-text strong{font-size:27px}
+.pd-patient-portal .pd-brand-text span{font-size:11px}
+.pd-patient-portal .pd-avatar{width:40px;height:40px;font-size:14px}
+.pd-patient-portal .pd-nav{gap:4px 6px}
+.pd-patient-portal .pd-nav button{font-size:15px;padding:9px 10px}
+.pd-patient-portal>.pd-content:not(.pd-portal-notice),.pd-patient-portal>.vp-page,.pd-patient-portal>.clinical-workspace{width:100%;max-width:1280px;margin:0 auto;padding:30px 24px 28px;flex:1 0 auto;min-width:0}
+.pd-portal-footer{max-width:1280px;padding:16px 24px 24px;font-size:13px}
+.pd-patient-portal .pd-page-heading,.pd-patient-portal .vp-heading{margin-bottom:26px}
+.pd-patient-portal .pd-page-heading h1,.pd-patient-portal .vp-page h1{font-size:32px;line-height:1.2}
+.pd-patient-portal .vp-eyebrow,.pd-patient-portal .pd-banner>div{font-size:13px}
+.pd-patient-portal .pd-banner{padding:26px 30px;margin-bottom:20px}
+.pd-patient-portal .pd-banner h1{font-size:30px}
+.pd-patient-portal .pd-three,.pd-patient-portal .pd-two{gap:18px;margin-bottom:18px}
+.pd-patient-portal .pd-card,.pd-patient-portal .vp-panel,.pd-patient-portal .clinical-panel{padding:22px 24px}
+.pd-patient-portal .pd-three .pd-card,.pd-patient-portal .pd-summary .pd-card{padding:16px 20px}
+.pd-patient-portal .pd-profile-card{margin-bottom:18px}
+.pd-patient-portal .pd-section-title,.pd-patient-portal .pd-card h2,.pd-patient-portal .vp-page h2{font-size:20px;margin-bottom:12px}
+.pd-patient-portal .pd-card h3,.pd-patient-portal .vp-page h3{font-size:17px}
+.pd-patient-portal .pd-stat{font-size:28px}
+.pd-patient-portal .pd-vital-label,.pd-patient-portal .pd-three .pd-card>p:last-child,.pd-patient-portal .pd-summary .pd-card>p:first-child,.pd-patient-portal .pd-detail dt,.pd-patient-portal .pd-notification-meta{font-size:15px}
+.pd-patient-portal .pd-detail dd,.pd-patient-portal .pd-notification-item p,.pd-patient-portal .vp-sub{font-size:16px}
+.pd-patient-portal .pd-detail-grid{gap:20px 26px}
+.pd-patient-portal .pd-card button,.pd-patient-portal .pd-banner button,.pd-patient-portal .vp-btn,.pd-patient-portal .vp-link{font-size:15px}
+.pd-patient-portal .pd-card button:not(.pd-link),.pd-patient-portal .pd-banner button,.pd-patient-portal .vp-btn{padding:10px 15px}
+.pd-patient-portal .pd-card .pd-link{font-size:15px}
+.pd-patient-portal .pd-chart-header select{font-size:15px;min-height:44px;min-width:180px}
+.pd-patient-portal .pd-periods button{font-size:14px;padding:8px 12px}
+.pd-patient-portal .pd-card .pd-dates{font-size:14px}
+.pd-patient-portal .pd-chart{height:270px}
+.pd-patient-portal .pd-activity{padding:10px 0 14px}
+.pd-patient-portal .pd-activity+.pd-activity{padding-top:14px}
+.pd-patient-portal .vp-grid-two,.pd-patient-portal .vp-stack{gap:18px}
+.pd-patient-portal .vp-section{margin-top:20px}
+.pd-patient-portal .vp-field{font-size:15px;gap:8px}
+.pd-patient-portal .vp-page input,.pd-patient-portal .vp-page select,.pd-patient-portal .vp-page textarea,.pd-patient-portal .pd-profile-form input{font-size:16px;min-height:44px;padding:11px 12px}
+.pd-patient-portal .vp-table,.pd-patient-portal .vp-device-history-table{font-size:16px}
+.pd-patient-portal .vp-table th,.pd-patient-portal .vp-device-history-table th{font-size:14px}
+.pd-patient-portal .vp-table td,.pd-patient-portal .vp-device-history-table td{padding:15px 12px}
+.pd-patient-portal .vp-device-meta,.pd-patient-portal .vp-monitoring-table td .vp-sub,.pd-patient-portal .vp-history-pagination,.pd-patient-portal .vp-device-pagination{font-size:15px}
+.pd-patient-portal .vp-device-information h3{font-size:18px}
+/* Existing Member 3 screens: no changes to their data or controls. */
+.pd-patient-portal>.clinical-workspace{min-height:0;background:transparent;color:inherit;font:inherit}
+.pd-patient-portal .clinical-header{margin-bottom:26px}
+.pd-patient-portal .clinical-header h1{font-size:32px}
+.pd-patient-portal .clinical-panel h2{font-size:20px}
+.pd-patient-portal .clinical-row small{font-size:14px}
+.vn-clinician-shell{min-height:100vh;background:#f5f7fb}
+.vn-clinician-shell>.vn-clinician-toolbar{min-height:0}
+.vn-clinician-shell>.clinical-workspace{min-height:0;width:100%;font-size:16px;line-height:1.55}
+.vn-clinician-shell .clinical-panel{padding:22px 24px}
+.vn-clinician-shell .clinical-panel h2{font-size:20px}
+.vn-clinician-shell .clinical-actions{flex-wrap:wrap}
+.vn-clinician-shell .clinical-form>*{min-width:0;max-width:100%}
+@media(max-width:1250px){.pd-patient-portal>.pd-topbar{padding-inline:20px;gap:12px}.pd-patient-portal .pd-nav{gap:3px}.pd-patient-portal .pd-nav button{padding:8px}}
+@media(max-width:1120px){.pd-patient-portal>.pd-topbar{grid-template-columns:1fr auto;min-height:0}.pd-patient-portal .pd-nav{grid-column:1/-1;grid-row:2}}
+@media(max-width:760px){.pd-patient-portal>.pd-topbar{padding:10px 14px}.pd-patient-portal .pd-nav button{font-size:14px;padding:7px 8px}.pd-patient-portal>.pd-content:not(.pd-portal-notice),.pd-patient-portal>.vp-page,.pd-patient-portal>.clinical-workspace{padding:20px 14px}.pd-patient-portal .pd-card,.pd-patient-portal .vp-panel,.pd-patient-portal .clinical-panel,.vn-clinician-shell .clinical-panel{padding:16px}.pd-patient-portal .pd-page-heading h1,.pd-patient-portal .vp-page h1,.pd-patient-portal .clinical-header h1{font-size:27px}.pd-patient-portal .pd-banner{padding:20px}.pd-patient-portal .pd-banner h1{font-size:26px}.pd-patient-portal .pd-chart{height:240px}.pd-portal-footer{padding:12px 14px 20px}.vn-clinician-shell>.clinical-workspace{padding:18px 14px}}
+@media(max-width:480px){.pd-patient-portal .pd-chart-header select{min-width:0;width:100%}.pd-patient-portal .pd-logo{width:38px;height:38px}.pd-patient-portal .pd-brand-text strong{font-size:23px}.pd-patient-portal .pd-nav button{font-size:13px}}
