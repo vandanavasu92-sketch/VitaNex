@@ -1,7 +1,8 @@
-const DEFAULT_API_BASE = 'http://localhost:8000';
+import { authenticatedFetch } from './authApi.js';
+const DEFAULT_API_BASE = '/api';
 
 async function request(path, token, options = {}) {
-  const response = await fetch(`${DEFAULT_API_BASE}${path}`, {
+  const response = await authenticatedFetch(`${DEFAULT_API_BASE}${path}`, token, {
     ...options,
     headers: {
       'Content-Type': 'application/json',

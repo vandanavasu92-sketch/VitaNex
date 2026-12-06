@@ -478,12 +478,6 @@ export default function MonitoringSchedule({ token }) {
         </div>
 
       </section>
-
-      <footer className="vp-footer">
-        VitaNex • Demonstration only • Not for emergencies.
-        Seek immediate medical help for severe symptoms.
-      </footer>
-
     </main>
   );
 }

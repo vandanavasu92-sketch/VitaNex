@@ -698,12 +698,6 @@ export default function VitalHistory({ token }) {
 
         </section>
       )}
-
-      <footer className="vp-footer">
-        VitaNex • Demonstration only • Not for emergencies.
-        Seek immediate medical help for severe symptoms.
-      </footer>
-
     </main>
   );
 }

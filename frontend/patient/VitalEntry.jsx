@@ -200,15 +200,16 @@ function RecentSpO2({ readings, loading, error }) {
 
   const lower = Math.max(0, Math.min(90, ...values) - 2);
   const upper = 100;
+  const plotLeft = 94, plotRight = 650, plotTop = 32, plotHeight = 186;
 
   const points = data.map((reading, index) => ({
     x: data.length === 1
-      ? 355
-      : 52 + (index / (data.length - 1)) * 606,
-    y: 18 + (
+      ? (plotLeft + plotRight) / 2
+      : plotLeft + (index / (data.length - 1)) * (plotRight - plotLeft),
+    y: plotTop + (
       (upper - Number(reading.numeric_value)) /
       (upper - lower)
-    ) * 186,
+    ) * plotHeight,
     reading,
   }));
 
@@ -234,24 +235,24 @@ function RecentSpO2({ readings, loading, error }) {
         <>
           <div className="vp-chart">
             <svg
-              viewBox="0 0 680 240"
+              viewBox="0 0 680 256"
               role="img"
               aria-label="Recent oxygen saturation readings"
             >
               {ticks.map((tick, index) => {
-                const y = 18 + index * 46.5;
+                const y = plotTop + index * plotHeight / 4;
 
                 return (
                   <g key={index}>
                     <line
-                      x1="52"
-                      x2="658"
+                      x1={plotLeft}
+                      x2={plotRight}
                       y1={y}
                       y2={y}
                       stroke="#DDE6E2"
                     />
                     <text
-                      x="42"
+                      x="56"
                       y={y + 4}
                       textAnchor="end"
                       fontSize="12"
@@ -299,7 +300,7 @@ function RecentSpO2({ readings, loading, error }) {
 
                   <text
                     x={x}
-                    y="224"
+                    y={plotTop + plotHeight + 20}
                     textAnchor="middle"
                     fontSize="11"
                     fill="currentColor"
@@ -525,7 +526,7 @@ export default function VitalEntry({ token, onViewHistory }) {
   }
 
   return (
-    <div className="vp-page">
+    <main className="vp-page">
       <div className="vp-heading">
         <p className="vp-eyebrow">My monitoring</p>
         <h1>Add a reading</h1>
@@ -846,10 +847,6 @@ export default function VitalEntry({ token, onViewHistory }) {
         error={recentError}
       />
 
-      <div className="vp-footer">
-        VitaNex • Demonstration only • Not for emergencies.
-        Seek immediate medical help for severe symptoms.
-      </div>
-    </div>
+    </main>
   );
 }
