@@ -97,19 +97,20 @@ def dispatch_pending_notifications(batch_size: int = 1000) -> int:
 def create_reading_overdue_notifications(batch_size: int = 500) -> dict:
     """Notify the patient after the grace deadline and clinician after escalation delay.
 
-    This reads scheduled_reading_occurrence but does not update it; occurrence
-    lifecycle ownership remains with the existing project implementation.
+    Occurrence status is maintained by the occurrence worker.
+    Notifications are generated only for missed occurrences.
     """
     patient_messages = 0
     clinician_messages = 0
     with worker_connection() as (_, cur):
+        cur.execute("SELECT pg_advisory_xact_lock(72631, 2)")
         cur.execute(
             """SELECT o.occurrence_id, p.patient_id
                FROM scheduled_reading_occurrence o
                JOIN monitoring_schedule s ON s.schedule_id=o.schedule_id
                JOIN monitoring_plan mp ON mp.plan_id=s.plan_id
                JOIN patient p ON p.patient_id=mp.patient_id
-               WHERE o.status IN ('PENDING','MISSED') AND o.grace_deadline_at <= now()
+               WHERE o.status = 'MISSED' AND o.grace_deadline_at <= now()
                  AND NOT EXISTS (SELECT 1 FROM notification n
                                  WHERE n.occurrence_id=o.occurrence_id
                                    AND n.notification_type='READING_OVERDUE'
@@ -134,8 +135,21 @@ def create_reading_overdue_notifications(batch_size: int = 500) -> dict:
                JOIN monitoring_schedule s ON s.schedule_id=o.schedule_id
                JOIN monitoring_plan mp ON mp.plan_id=s.plan_id
                JOIN patient p ON p.patient_id=mp.patient_id
-               WHERE o.status IN ('PENDING','MISSED') AND s.escalation_delay_minutes IS NOT NULL
-                 AND o.grace_deadline_at + make_interval(mins => s.escalation_delay_minutes) <= now()
+               WHERE o.status = 'MISSED'
+                AND (
+                    CASE
+                        WHEN o.expected_source IS NULL
+                            THEN s.escalation_delay_minutes
+                        ELSE o.escalation_delay_minutes
+                    END
+                ) IS NOT NULL
+                AND o.grace_deadline_at + make_interval(
+                    mins => CASE
+                        WHEN o.expected_source IS NULL
+                            THEN s.escalation_delay_minutes
+                        ELSE o.escalation_delay_minutes
+                    END
+                ) <= now()
                  AND NOT EXISTS (SELECT 1 FROM notification n
                                  WHERE n.occurrence_id=o.occurrence_id
                                    AND n.notification_type='MISSED_READING_ESCALATION'

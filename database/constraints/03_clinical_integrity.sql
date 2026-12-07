@@ -15,19 +15,49 @@ END $$;
 CREATE TRIGGER trg_alert_rule_context BEFORE INSERT OR UPDATE ON alert_rule
  FOR EACH ROW EXECUTE FUNCTION vitanex_check_alert_rule_context();
 
--- A matched reading must be a VALID reading of the schedule's patient and vital type
-CREATE OR REPLACE FUNCTION vitanex_check_occurrence_match() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+-- A matched reading must satisfy the occurrence's monitoring requirements.
+CREATE OR REPLACE FUNCTION vitanex_check_occurrence_match()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
 BEGIN
- IF NEW.matched_reading_id IS NOT NULL AND NOT EXISTS (
-   SELECT 1 FROM monitoring_schedule s
-   JOIN monitoring_plan p ON p.plan_id=s.plan_id
-   JOIN vital_reading r ON r.patient_id=p.patient_id AND r.vital_type_id=s.vital_type_id
-   WHERE s.schedule_id=NEW.schedule_id AND r.reading_id=NEW.matched_reading_id AND r.quality_status='VALID') THEN
-  RAISE EXCEPTION 'Reading % cannot satisfy this occurrence (patient, vital type or quality mismatch)', NEW.matched_reading_id;
- END IF;
- RETURN NEW;
-END $$;
+    IF NEW.matched_reading_id IS NOT NULL
+       AND NOT EXISTS (
+        SELECT 1
+        FROM public.monitoring_schedule s
+        JOIN public.monitoring_plan p
+            ON p.plan_id = s.plan_id
+        JOIN public.vital_reading r
+            ON r.patient_id = p.patient_id
+           AND r.vital_type_id = s.vital_type_id
+        WHERE s.schedule_id = NEW.schedule_id
+          AND r.reading_id = NEW.matched_reading_id
+          AND r.quality_status = 'VALID'
+          AND r.recorded_at >= NEW.due_at
+          AND r.recorded_at <= NEW.grace_deadline_at
+          AND r.source = COALESCE(
+              NEW.expected_source,
+              s.expected_source
+          )
+          AND r.device_id IS NOT DISTINCT FROM (
+              CASE
+                  WHEN NEW.expected_source IS NULL
+                      THEN s.device_id
+                  ELSE NEW.expected_device_id
+              END
+          )
+    ) THEN
+        RAISE EXCEPTION
+            'Reading % does not satisfy occurrence monitoring requirements',
+            NEW.matched_reading_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
 CREATE TRIGGER trg_occurrence_match BEFORE INSERT OR UPDATE ON scheduled_reading_occurrence
  FOR EACH ROW EXECUTE FUNCTION vitanex_check_occurrence_match();
 
