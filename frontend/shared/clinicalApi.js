@@ -114,6 +114,40 @@ export const clinicalApi = {
       token
     );
   },
+  // Monitoring management
+
+  createMonitoringPlan(token, patientId, body) {
+    return request(
+      `/clinicians/patients/${patientId}/monitoring-plan`,
+      token,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
+
+  updateMonitoringPlan(token, patientId, planId, body) {
+    return request(
+      `/clinicians/patients/${patientId}/monitoring-plan/${planId}`,
+      token,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    );
+  },
+
+  createMonitoringSchedule(token, patientId, planId, body) {
+    return request(
+      `/clinicians/patients/${patientId}/monitoring-plans/${planId}/schedules`,
+      token,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
+
+  updateMonitoringSchedule(token, patientId, planId, scheduleId, body) {
+    return request(
+      `/clinicians/patients/${patientId}/monitoring-plans/${planId}/schedules/${scheduleId}`,
+      token,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    );
+  },
+
   // Alerts
 
   alerts: (token, params = {}) =>
