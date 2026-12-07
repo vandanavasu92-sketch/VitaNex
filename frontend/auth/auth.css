@@ -1516,3 +1516,71 @@ body:has(.auth-modal[open]) {
   .auth-hero-copy { max-width: none; }
   .auth-features { width: auto; }
 }
+
+
+/* Narrow desktop: retain a 1280 x 800 reference canvas and scroll.
+   Touch-first narrow screens use the stacked layout below. */
+@media (max-width: 900px) and (hover: hover) and (pointer: fine) {
+  html:has(.auth-page), body:has(.auth-page) { overflow: auto; }
+  body:has(.auth-page) #root { overflow: visible; }
+  body:has(.auth-modal[open]) { overflow: hidden; }
+  .auth-page { width: 1280px; min-width: 1280px; min-height: 800px; isolation: isolate; }
+  .auth-hero { display: flex; overflow: visible; z-index: 1; }
+  .auth-brand { position: relative; width: var(--logo-width); height: calc(var(--logo-width) * .26); overflow: visible; }
+  .auth-brand-logo { position: absolute; width: var(--logo-width); height: auto; max-width: none; top: calc(var(--logo-width) * -.218); left: calc(var(--logo-width) * -.061); }
+  .auth-hero-copy, .auth-features { z-index: 2; }
+  .auth-content { min-height: 0; z-index: 3; }
+
+  .auth-page {
+    --ref: .756096px;
+    grid-template-columns: minmax(0, 65.4fr) minmax(0, 34.6fr);
+    background-image: url('../assets/login-connected-care.png');
+    background-size: cover;
+    background-position: center bottom;
+    background-repeat: no-repeat;
+    overflow: visible;
+  }
+  .auth-hero { padding: calc(36 * var(--ref)) 0 calc(90 * var(--ref)) 55.68px; }
+  .auth-hero::after { background: none; }
+  .auth-brand { --logo-width: calc(365 * var(--ref)); margin-top: 0; }
+  .auth-hero-copy { margin-top: calc(44 * var(--ref)); max-width: none; }
+  .auth-hero-title { font-size: calc(52 * var(--ref)); line-height: 1.055; letter-spacing: -1.4px; }
+  .auth-hero-description { margin-top: calc(16 * var(--ref)); font-size: max(14px, calc(21 * var(--ref))); white-space: normal; max-width: 294.4px; }
+  .auth-features { width: auto; max-width: 307.2px; margin-top: auto; margin-bottom: 0; padding-top: calc(20 * var(--ref)); gap: calc(11 * var(--ref)); }
+  .auth-feature { gap: calc(17 * var(--ref)); font-size: max(14px, calc(18 * var(--ref))); }
+  .auth-feature-icon { width: calc(47 * var(--ref)); height: calc(47 * var(--ref)); }
+  .auth-content { padding: calc(24 * var(--ref)) 49.92px calc(24 * var(--ref)) 0; justify-content: flex-start; }
+  .auth-card { width: 100%; max-width: calc(520 * var(--ref)); padding: calc(29 * var(--ref)) calc(35 * var(--ref)) calc(36 * var(--ref)); border-radius: calc(18 * var(--ref)); }
+  .auth-header h1 { font-size: max(25px, calc(36 * var(--ref))); margin-bottom: calc(12 * var(--ref)); }
+  .auth-header p { font-size: max(14px, calc(18 * var(--ref))); }
+  .auth-role-selector { margin: calc(24 * var(--ref)) 0; padding: calc(5 * var(--ref)); }
+  .auth-role-selector button { min-height: max(42px, calc(48 * var(--ref))); font-size: max(14px, calc(17 * var(--ref))); }
+  .auth-form { gap: calc(18 * var(--ref)); }
+  .auth-field { gap: calc(8 * var(--ref)); }
+  .auth-field label, .auth-input-wrapper input { font-size: max(14px, calc(16 * var(--ref))); }
+  .auth-input-wrapper { min-height: max(44px, calc(48 * var(--ref))); }
+  .auth-submit { min-height: max(44px, calc(54 * var(--ref))); font-size: max(18px, calc(22 * var(--ref))); }
+  .auth-forgot { margin-top: calc(23 * var(--ref)); }
+  .auth-divider { margin: calc(23 * var(--ref)) calc(6 * var(--ref)); }
+  .auth-link, .auth-register { font-size: max(14px, calc(18 * var(--ref))); }
+
+}
+
+/* Touch-first tablet/phone: keep all branding and form controls. */
+@media (max-width: 900px) and (hover: none), (max-width: 900px) and (pointer: coarse) {
+  .auth-page { grid-template-columns: minmax(0, 1fr); min-height: 100dvh; overflow: visible; }
+  .auth-hero { display: flex; padding: 20px 18px; min-width: 0; background-image: linear-gradient(90deg, rgba(3,37,46,.85), rgba(3,37,46,.25)), url('../assets/login-connected-care.png'); background-size: cover; background-position: 58% center; }
+  .auth-hero::after { background: none; }
+  .auth-brand { --logo-width: 220px; position: relative; width: var(--logo-width); height: calc(var(--logo-width) * .26); overflow: visible; }
+  .auth-brand-logo { position: absolute; width: var(--logo-width); height: auto; max-width: none; top: calc(var(--logo-width) * -.218); left: calc(var(--logo-width) * -.061); }
+  .auth-hero-copy { margin-top: 14px; max-width: 65%; }
+  .auth-hero-title { font-size: 26px; letter-spacing: -.5px; }
+  .auth-hero-description { font-size: 14px; white-space: normal; margin-top: 10px; }
+  .auth-features { margin-top: 18px; padding-top: 0; gap: 8px; max-width: 75%; }
+  .auth-feature { font-size: 13px; gap: 8px; }
+  .auth-feature-icon { width: 28px; height: 28px; }
+  .auth-content { min-height: 0; padding: 20px 12px 28px; }
+  .auth-card { min-width: 0; }
+  .auth-role-selector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .auth-role-selector button { padding: 8px 4px; gap: 5px; }
+}
