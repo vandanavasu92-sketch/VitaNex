@@ -98,7 +98,7 @@ def run(s):
             ids={r['notification_id'] for r in s.rows(f'SELECT notification_id FROM notification WHERE occurrence_id=%s AND {col} IS NOT NULL',(s.occ,))}
             require(len(ids)==1 and ids<={r['notification_id'] for r in s.call('GET',path,token)},'Overdue inbox delivery missing')
         before=s.dashboard()['adherence']
-        late=s.reading(98,1)
+        late = s.reading(98, 165)
         s.db.execute("UPDATE scheduled_reading_occurrence SET status='COMPLETED',matched_reading_id=%s,completed_at=now() WHERE occurrence_id=%s",(late,s.occ))
         after=s.dashboard()['adherence']
         require(after['completed']==before['completed']+1 and after['missed']==before['missed']-1,'Adherence reconciliation mismatch')

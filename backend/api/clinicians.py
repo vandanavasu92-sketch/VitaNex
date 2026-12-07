@@ -1,4 +1,3 @@
-from datetime import date
 from typing import Literal
 from backend.api.monitoring import (
     fetch_monitoring_occurrences,
@@ -363,7 +362,9 @@ def get_assigned_patient(
                 cur.execute(
                     """
                     SELECT patient_id, first_name, last_name,
-                           email, clinician_id
+                           email, clinician_id,
+                           date_of_birth, phone,
+                           account_status, created_at
                     FROM public.patient
                     WHERE patient_id = %s
                     """,
@@ -668,6 +669,8 @@ def update_patient_monitoring_schedule(
 def get_patient_monitoring_plan_schedules(
     patient_id: int,
     plan_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     clinician_id: int = Depends(get_current_clinician),
 ):
     """Retrieve all schedules associated with a monitoring plan."""
@@ -684,11 +687,13 @@ def get_patient_monitoring_plan_schedules(
             detail="Monitoring plan not found",
         )
 
-    return fetch_monitoring_plan_schedules(
+    schedules = fetch_monitoring_plan_schedules(
         patient_id,
         clinician_id,
         plan_id,
     )
+
+    return schedules[offset:offset + limit]
 
 
 @router.get("/patients/{patient_id}/monitoring-occurrences")

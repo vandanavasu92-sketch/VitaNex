@@ -1,0 +1,586 @@
+/* VitaNex — Patient My Follow-ups */
+
+.pf-page {
+  --pf-primary: #105b57;
+  --pf-text: #12302f;
+  --pf-muted: #526b6c;
+  --pf-border: #d3e0dc;
+  --pf-surface: #ffffff;
+
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 28px 24px;
+  color: var(--pf-text);
+  box-sizing: border-box;
+}
+
+.pf-page *,
+.pf-page *::before,
+.pf-page *::after {
+  box-sizing: border-box;
+}
+
+/* Page header */
+
+.pf-page .pf-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.pf-page .pf-header h1 {
+  margin: 0 0 8px;
+  color: var(--pf-text);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.pf-page .pf-header p {
+  margin: 0;
+  color: var(--pf-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* Buttons */
+
+.pf-page button {
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.pf-page button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pf-page button:focus-visible {
+  outline: 3px solid #14877e;
+  outline-offset: 3px;
+}
+
+.pf-page .pf-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px 16px;
+  border: 1px solid var(--pf-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--pf-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pf-page .pf-refresh:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+/* Currently assigned clinician */
+
+.pf-page .pf-clinician {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  margin-bottom: 24px;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+  border-radius: 12px;
+}
+
+.pf-page .pf-clinician > svg {
+  flex-shrink: 0;
+  color: var(--pf-primary);
+}
+
+.pf-page .pf-clinician > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pf-page .pf-clinician span {
+  font-size: 12px;
+  color: var(--pf-muted);
+}
+
+.pf-page .pf-clinician strong {
+  color: var(--pf-text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.pf-page .pf-clinician small {
+  color: var(--pf-muted);
+  font-size: 13px;
+}
+
+/* Summary cards */
+
+.pf-page .pf-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.pf-page .pf-summary-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+  border-radius: 12px;
+}
+
+.pf-page .pf-summary-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 10px;
+}
+
+.pf-page .pf-summary-card > div:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pf-page .pf-summary-card span {
+  color: var(--pf-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pf-page .pf-summary-card strong {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.pf-page .pf-open .pf-summary-icon {
+  background: #e0eeea;
+  color: #105b57;
+}
+
+.pf-page .pf-overdue .pf-summary-icon {
+  background: #fef2f2;
+  color: #b42318;
+}
+
+.pf-page .pf-completed .pf-summary-icon {
+  background: #ecfdf3;
+  color: #15803d;
+}
+
+.pf-page .pf-cancelled .pf-summary-icon {
+  background: #f1f5f9;
+  color: #526b6c;
+}
+
+.pf-page .pf-open strong {
+  color: #105b57;
+}
+
+.pf-page .pf-overdue strong {
+  color: #b42318;
+}
+
+.pf-page .pf-completed strong {
+  color: #15803d;
+}
+
+.pf-page .pf-cancelled strong {
+  color: #526b6c;
+}
+
+/* Follow-up list panel */
+
+.pf-page .pf-list-panel {
+  padding: 24px;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+  border-radius: 12px;
+}
+
+.pf-page .pf-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.pf-page .pf-list-header h2 {
+  margin: 0;
+  color: var(--pf-text);
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.pf-page .pf-muted {
+  color: var(--pf-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Filter controls */
+
+.pf-page .pf-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--pf-border);
+}
+
+.pf-page .pf-filter {
+  min-height: 36px;
+  padding: 9px 15px;
+  border: 1px solid var(--pf-border);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--pf-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pf-page .pf-filter:hover {
+  background: #f1f5f9;
+}
+
+.pf-page .pf-filter-active,
+.pf-page .pf-filter-active:hover {
+  background: var(--pf-primary);
+  border-color: var(--pf-primary);
+  color: #ffffff;
+}
+
+/* Individual follow-up cards */
+
+.pf-page .pf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pf-page .pf-followup-card {
+  padding: 20px;
+  background: #ffffff;
+  border: 1px solid var(--pf-border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.pf-page .pf-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pf-page .pf-card-heading h3 {
+  margin: 0 0 5px;
+  color: var(--pf-text);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.pf-page .pf-description {
+  margin: 16px 0;
+  color: #334155;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+/* Status indicators */
+
+.pf-page .pf-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pf-page .pf-status-open {
+  background: #e0eeea;
+  color: #105b57;
+}
+
+.pf-page .pf-status-overdue {
+  background: #fef2f2;
+  color: #b42318;
+}
+
+.pf-page .pf-status-completed {
+  background: #ecfdf3;
+  color: #15803d;
+}
+
+.pf-page .pf-status-cancelled {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+/* Assigned, due and completed dates */
+
+.pf-page .pf-dates {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(160px, 1fr)
+  );
+  gap: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #edf0f4;
+}
+
+.pf-page .pf-date {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.pf-page .pf-date > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--pf-muted);
+}
+
+.pf-page .pf-date > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pf-page .pf-date span {
+  color: var(--pf-muted);
+  font-size: 12px;
+}
+
+.pf-page .pf-date strong {
+  color: var(--pf-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Overdue message */
+
+.pf-page .pf-overdue-message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 16px 0 0;
+  background: #fff5f5;
+  border-radius: 7px;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pf-page .pf-overdue-message svg {
+  flex-shrink: 0;
+}
+
+/* Repeat measurement action */
+
+.pf-page .pf-card-actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 18px;
+}
+
+.pf-page .pf-primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px 18px;
+  background: var(--pf-primary);
+  border: 1px solid var(--pf-primary);
+  border-radius: 8px;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pf-page .pf-primary-button:hover {
+  background: #10302f;
+  border-color: #10302f;
+}
+
+/* Loading, empty and error states */
+
+.pf-page .pf-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 220px;
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--pf-muted);
+}
+
+.pf-page .pf-state h3 {
+  margin: 0;
+  color: var(--pf-text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.pf-page .pf-state p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.pf-page .pf-error {
+  color: #b42318;
+}
+
+/* Pagination */
+
+.pf-page .pf-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-top: 20px;
+  margin-top: 24px;
+  border-top: 1px solid var(--pf-border);
+  color: var(--pf-muted);
+  font-size: 13px;
+}
+
+.pf-page .pf-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pf-page .pf-pagination-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: #ffffff;
+  border: 1px solid var(--pf-border);
+  border-radius: 7px;
+  color: var(--pf-primary);
+}
+
+.pf-page .pf-pagination-controls button:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+/* Tablet layout */
+
+@media (max-width: 1050px) {
+  .pf-page .pf-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Mobile layout */
+
+@media (max-width: 600px) {
+  .pf-page {
+    padding: 18px 12px;
+  }
+
+  .pf-page .pf-header {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .pf-page .pf-header h1 {
+    font-size: 24px;
+  }
+
+  .pf-page .pf-summary {
+    gap: 10px;
+  }
+
+  .pf-page .pf-summary-card {
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .pf-page .pf-summary-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pf-page .pf-summary-card strong {
+    font-size: 23px;
+  }
+
+  .pf-page .pf-summary-card span {
+    font-size: 12px;
+  }
+
+  .pf-page .pf-list-panel {
+    padding: 14px;
+  }
+
+  .pf-page .pf-followup-card {
+    padding: 15px;
+  }
+
+  .pf-page .pf-dates {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .pf-page .pf-card-heading {
+    flex-wrap: wrap;
+  }
+
+  .pf-page .pf-pagination {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pf-page .pf-filter {
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .pf-page .pf-summary {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,7 +1,17 @@
+import ReviewsNotes from './clinician/ReviewsNotes.jsx';
+import ClinicianFollowUps from './clinician/ClinicianFollowUps.jsx';
+import ClinicianNotifications from './clinician/ClinicianNotifications.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { readSession, saveSession, clearSession, sessionExpiry, verifySession } from './shared/authApi.js';
 import ClinicalWorkspace from './clinician/ClinicalWorkspace.jsx';
+import ClinicianPortal from './clinician/ClinicianPortal.jsx';
+import ClinicianDashboard from './clinician/ClinicianDashboard.jsx';
+import AssignedPatients from './clinician/AssignedPatients.jsx';
+import PatientRecord from './clinician/PatientRecord.jsx';
+import AlertDetail from './clinician/AlertDetail.jsx';
+import AlertsQueue from './clinician/AlertsQueue.jsx';
+import MonitoringPlans from './clinician/MonitoringPlans.jsx';
 import PatientClinical from './patient/PatientClinical.jsx';
 import { patientApi } from './shared/patientApi.js';
 import { ChevronDown, UserRound, LogOut } from 'lucide-react';
@@ -16,8 +26,9 @@ import PatientDevices from './patient/PatientDevices.jsx';
 import Wellness from './patient/Wellness.jsx';
 import './patient/patient.css';
 import LoginPage from './auth/LoginPage.jsx';
+import './responsive.css';
 
-const patientRoutes = {Home:'/patient/dashboard', 'My Profile':'/patient/profile', Notifications:'/patient/notifications', 'Add Reading':'/patient/vitals/new', History:'/patient/vitals/history', 'My Plan':'/patient/monitoring-plan', Devices:'/patient/devices', 'Wellness': '/patient/wellness', 'My Follow-ups':'/patient/follow-ups'};
+const patientRoutes = {Home:'/patient/dashboard', 'My Profile':'/patient/profile', Notifications:'/patient/notifications', 'Add Reading':'/patient/vitals/new', History:'/patient/vitals/history', 'My Plan':'/patient/monitoring-plan', Devices:'/patient/devices', 'Wellness':'/patient/wellness', 'My Follow-ups':'/patient/follow-ups'};
 const landing = role => role === 'PATIENT' ? patientRoutes.Home : '/clinician';
 
 export default function App() {
@@ -90,8 +101,107 @@ export default function App() {
     if (!page) return <Navigate to={patientRoutes.Home} replace/>;
     return <PatientPortal key={session.access_token} token={session.access_token} page={page} onSignOut={signOut}/>;
   }
-  if (location.pathname !== '/clinician') return <Navigate to="/clinician" replace/>;
-  return <div className="vn-clinician-shell"><div className="pd vn-clinician-toolbar"><div className="pd-content" style={{display:'flex',justifyContent:'flex-end',paddingBlock:12}}><button type="button" onClick={signOut}>Sign out</button></div></div><ClinicalWorkspace key={session.access_token} token={session.access_token}/></div>;
+
+  if (session.role !== 'CLINICIAN') {
+    return (
+      <main className="pd">
+        <div className="pd-content">
+          <section className="pd-card">
+            <h2>Unsupported account role</h2>
+            <button type="button" onClick={signOut}>
+              Sign out
+            </button>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  const clinicianRoutes = {
+    '/clinician': 'Clinical Overview',
+    '/clinician/patients': 'Assigned Patients',
+    '/clinician/monitoring-plans': 'Monitoring Plans',
+    '/clinician/alerts': 'Alerts',
+    '/clinician/reviews': 'Reviews & Notes',
+    '/clinician/follow-ups': 'Follow-ups',
+    '/clinician/notifications': 'Notifications',
+  };
+
+const patientRecordMatch = location.pathname.match(
+  /^\/clinician\/patients\/([1-9]\d*)$/
+);
+
+const patientRecordId = patientRecordMatch
+  ? patientRecordMatch[1]
+  : null;
+
+const alertDetailMatch = location.pathname.match(
+  /^\/clinician\/alerts\/([1-9]\d*)$/
+);
+
+const alertDetailId = alertDetailMatch
+  ? alertDetailMatch[1]
+  : null;
+
+const clinicianPage = patientRecordId
+  ? 'Patient Record'
+  : alertDetailId
+    ? 'Alert Detail'
+    : clinicianRoutes[location.pathname];
+  if (!clinicianPage) {
+    return <Navigate to="/clinician" replace />;
+  }
+
+  return (
+    <ClinicianPortal
+      key={session.access_token}
+      token={session.access_token}
+      onSignOut={signOut}
+      logo={vitanexIcon}
+    >
+      {location.pathname === '/clinician' ? (
+        <ClinicianDashboard token={session.access_token} />
+      ) : location.pathname === '/clinician/patients' ? (
+        <AssignedPatients token={session.access_token} />
+      ): patientRecordId ? (
+        <PatientRecord
+          key={patientRecordId}
+          token={session.access_token}
+          patientId={patientRecordId}
+        />
+      ): alertDetailId ? (
+        <AlertDetail
+          key={alertDetailId}
+          token={session.access_token}
+          alertId={alertDetailId}
+        />
+      ) : location.pathname === '/clinician/alerts' ? (
+          <AlertsQueue token={session.access_token} />
+      ) : location.pathname === '/clinician/monitoring-plans' ? (
+          <MonitoringPlans token={session.access_token} />
+      ) : location.pathname === '/clinician/reviews' ? (
+        <ReviewsNotes token={session.access_token} />
+      ) : location.pathname === '/clinician/follow-ups' ? (
+        <ClinicianFollowUps token={session.access_token} />
+      ) : location.pathname === '/clinician/notifications' ? (
+        <ClinicianNotifications token={session.access_token} />
+      ) : (
+        <section>
+          <div className="cp-page-heading">
+            <div>
+              <h1>{clinicianPage}</h1>
+              <p>VitaNex clinical workspace</p>
+            </div>
+          </div>
+
+          <div className="cp-card cp-empty">
+            This page is currently under implementation.
+          </div>
+        </section>
+      )}
+    </ClinicianPortal>
+  );
+
 }
 
 function PatientPortal({token, page, onSignOut}) {
@@ -112,61 +222,12 @@ function PatientPortal({token, page, onSignOut}) {
     if (patientRoutes[next]) { setNotice(''); navigateTo(patientRoutes[next]); }
     else setNotice(`${next} will be connected during patient page integration.`);
   }
-  return (
-  <div className="pd pd-patient-portal">
-    <PatientHeader
-      patient={patient}
-      page={page}
-      onNavigate={navigate}
-    />
-
-    {notice && (
-      <div className="pd-content pd-portal-notice">
-        <div className="pd-notice" role="status">
-          {notice}
-          <button onClick={() => setNotice('')}>
-            Dismiss
-          </button>
-        </div>
-      </div>
-    )}
-
-    {page === 'Home' ? (
-      <PatientDashboard
-        token={token}
-        onNavigate={navigate}
-        onPatientLoaded={setPatient}
-      />
-    ) : page === 'My Profile' ? (
-      <PatientProfile
-        token={token}
-        onPatientLoaded={setPatient}
-      />
-    ) : page === 'Notifications' ? (
-      <PatientNotifications token={token} />
-    ) : page === 'Add Reading' ? (
-      <VitalEntry
-        token={token}
-        onViewHistory={() => navigate('History')}
-      />
-    ) : page === 'History' ? (
-      <VitalHistory token={token} />
-    ) : page === 'My Plan' ? (
-      <MonitoringSchedule token={token} />
-    ) : page === 'My Follow-ups' ? (
-      <PatientClinical token={token} />
-    ) : page === 'Wellness' ? (
-      <Wellness token={token} />
-    ) : (
-      <PatientDevices token={token} />
-    )}
-
-    <footer className="pd-portal-footer">
-      VitaNex · Demonstration only · Not for emergencies.
-      Seek immediate medical help for severe symptoms.
-    </footer>
-  </div>
-  );
+  return <div className="pd pd-patient-portal">
+    <PatientHeader patient={patient} page={page} onNavigate={navigate}/>
+    {notice && <div className="pd-content pd-portal-notice"><div className="pd-notice" role="status">{notice} <button onClick={()=>setNotice('')}>Dismiss</button></div></div>}
+    {page === 'Home' ? <PatientDashboard token={token} onNavigate={navigate} onPatientLoaded={setPatient}/> : page === 'My Profile' ? <PatientProfile token={token} onPatientLoaded={setPatient}/> : page === 'Notifications' ? <PatientNotifications token={token}/> : page === 'Add Reading' ? <VitalEntry token={token} onViewHistory={()=>navigate('History')}/> : page === 'History' ? <VitalHistory token={token}/> : page === 'My Plan' ? <MonitoringSchedule token={token}/> : page === 'My Follow-ups' ? <PatientClinical token={token} onAddReading={()=>navigate('Add Reading')}/> : page === 'Wellness' ? <Wellness token={token}/> : <PatientDevices token={token}/>}
+    <footer className="pd-portal-footer">VitaNex · Demonstration only · Not for emergencies. Seek immediate medical help for severe symptoms.</footer>
+  </div>;
 }
 
 // Shared patient header, kept in App.jsx to avoid an extra file.

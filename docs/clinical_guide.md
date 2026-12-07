@@ -1,29 +1,52 @@
-# VitaNex clinician guide — alerts and follow-ups
+# VitaNex Clinician User Guide
 
-## 1. Open the alert queue
+## Portal navigation
 
-Sign in with a clinician account. The Clinical Workspace lists unresolved alerts for patients assigned to that clinician. Critical and high-severity alerts appear first. Select an alert to inspect its evidence and status timeline.
+- Clinical Overview: workload, priority alerts and monitoring summary.
+- Assigned Patients: search and access assigned patient records.
+- Patient Record: vitals, trends, measurement context, devices and clinical history.
+- Monitoring Plans: plans, schedules and clinical alert rule management.
+- Alerts: filter alerts and inspect clinical evidence.
+- Reviews & Notes: review decisions and document observations.
+- Follow-ups: create, update, complete and cancel tasks.
+- Notifications: view delivered notifications and mark them as read.
 
-## 2. Acknowledge and investigate
+## Clinical workflow
 
-For a new alert, select **Acknowledge**. This records an `alert_status_history` row; the database trigger updates the alert's current status. Start the review after acknowledgement. The status lifecycle is forward-only: NEW → ACKNOWLEDGED → IN_REVIEW → RESOLVED.
+1. Select an alert and inspect its evidence.
+2. Acknowledge the alert and start the review.
+3. Record the review outcome and summary.
+4. Add clinical notes when appropriate.
+5. Create a follow-up if required.
+6. Resolve the alert.
 
-## 3. Record a clinical review
+Alert lifecycle: NEW -> ACKNOWLEDGED -> IN_REVIEW -> RESOLVED.
 
-Choose one of the configured outcomes: NO_ACTION_NEEDED, CONTINUE_MONITORING, FOLLOW_UP_REQUIRED, PATIENT_CONTACTED, or FALSE_ALARM. Add a concise summary and save. A review is linked to the alert and the authenticated clinician.
+## Monitoring and alert rules
 
-## 4. Add a clinical note
+Clinicians can view assigned monitoring plans and schedules.
+Supported rule types include threshold, consecutive trend,
+baseline deviation and persistence.
 
-Add a note to the patient record. Select an appropriate note type (OBSERVATION, ASSESSMENT, PLAN, PATIENT_CONTACT, or GENERAL). Notes linked to a review must belong to the same patient; the database trigger checks this.
+Inactive plans have read-only alert rules.
+Steps and sleep remain informational.
+A passed end date does not automatically change stored plan status.
 
-## 5. Create and complete follow-ups
+## Follow-ups
 
-Use the Follow-ups API to assign a task such as PATIENT_CALL, REMEASURE, MEDICATION_REVIEW, APPOINTMENT, DEVICE_CHECK, or OTHER. Set a due date. Update the task to COMPLETED when done or CANCELLED when no longer required. The clinician can view overdue tasks from `GET /follow-ups?overdue_only=true`.
+OPEN follow-ups can be edited, completed or cancelled.
+COMPLETED and CANCELLED follow-ups cannot be modified.
+Overdue status is derived from the due date and OPEN status.
+Patients can view their own follow-ups but cannot update them.
 
-## 6. Notifications
+## Notifications
 
-The inbox is recipient-specific. Clinicians see notifications addressed to their clinician identity; patients see only notifications addressed to their patient identity. Marking a notification read is allowed only after it has been sent.
+Notifications are recipient-specific.
+Delivered notifications can be marked as read.
+Repeated mark-read requests are idempotent.
 
-## Important
+## Clinical safety
 
-This guide describes the clinical workflow. Follow clinical judgment and your organization's procedures; the application is a monitoring and documentation aid, not a substitute for emergency response or clinical decision-making.
+VitaNex supports monitoring and documentation.
+It does not replace clinical judgment or emergency response.
+Synthetic demonstration values are not clinical recommendations.
