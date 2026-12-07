@@ -110,3 +110,134 @@ CREATE CONSTRAINT TRIGGER ct_clinician_account_email AFTER UPDATE OF email ON cl
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION vitanex_profile_email_guard();
 
 COMMIT;
+
+-- Reset the effective timestamp when monitoring requirements change.
+CREATE OR REPLACE FUNCTION vitanex_set_schedule_effective_from()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+    IF ROW(
+        NEW.frequency_type,
+        NEW.scheduled_time,
+        NEW.days_of_week,
+        NEW.interval_minutes,
+        NEW.grace_period_minutes,
+        NEW.escalation_delay_minutes,
+        NEW.expected_source,
+        NEW.device_id,
+        NEW.schedule_status
+    ) IS DISTINCT FROM ROW(
+        OLD.frequency_type,
+        OLD.scheduled_time,
+        OLD.days_of_week,
+        OLD.interval_minutes,
+        OLD.grace_period_minutes,
+        OLD.escalation_delay_minutes,
+        OLD.expected_source,
+        OLD.device_id,
+        OLD.schedule_status
+    ) THEN
+        NEW.effective_from := clock_timestamp();
+    ELSIF NEW.effective_from IS DISTINCT FROM OLD.effective_from THEN
+        NEW.effective_from := clock_timestamp();
+    ELSE
+        NEW.effective_from := OLD.effective_from;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_schedule_effective_from
+BEFORE UPDATE ON public.monitoring_schedule
+FOR EACH ROW
+EXECUTE FUNCTION vitanex_set_schedule_effective_from();
+
+-- Cancel future pending occurrences when monitoring requirements change.
+CREATE OR REPLACE FUNCTION vitanex_cancel_changed_schedule_occurrences()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF NEW.effective_from IS DISTINCT FROM OLD.effective_from THEN
+        UPDATE public.scheduled_reading_occurrence
+        SET status = 'CANCELLED',
+            last_evaluated_at = clock_timestamp()
+        WHERE schedule_id = NEW.schedule_id
+          AND status = 'PENDING'
+          AND due_at >= NEW.effective_from;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_cancel_changed_schedule_occurrences
+AFTER UPDATE ON public.monitoring_schedule
+FOR EACH ROW
+EXECUTE FUNCTION vitanex_cancel_changed_schedule_occurrences();
+
+REVOKE ALL ON FUNCTION
+    public.vitanex_cancel_changed_schedule_occurrences()
+FROM PUBLIC;
+
+-- Refresh monitoring requirements when plan dates or status change.
+CREATE OR REPLACE FUNCTION vitanex_refresh_plan_occurrences()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF ROW(NEW.start_date, NEW.end_date, NEW.status)
+       IS DISTINCT FROM
+       ROW(OLD.start_date, OLD.end_date, OLD.status) THEN
+
+        UPDATE public.monitoring_schedule
+        SET effective_from = clock_timestamp()
+        WHERE plan_id = NEW.plan_id
+          AND schedule_status IN ('ACTIVE', 'PAUSED');
+
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_refresh_plan_occurrences
+AFTER UPDATE OF start_date, end_date, status
+ON public.monitoring_plan
+FOR EACH ROW
+EXECUTE FUNCTION vitanex_refresh_plan_occurrences();
+
+REVOKE ALL ON FUNCTION
+    public.vitanex_refresh_plan_occurrences()
+FROM PUBLIC;
+
+-- Serialize monitoring modifications and occurrence generation.
+CREATE OR REPLACE FUNCTION vitanex_lock_monitoring_lifecycle()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(72631, 2);
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER trg_lock_monitoring_plan_lifecycle
+BEFORE INSERT OR UPDATE OR DELETE
+ON public.monitoring_plan
+FOR EACH STATEMENT
+EXECUTE FUNCTION vitanex_lock_monitoring_lifecycle();
+
+CREATE TRIGGER trg_lock_monitoring_schedule_lifecycle
+BEFORE INSERT OR UPDATE OR DELETE
+ON public.monitoring_schedule
+FOR EACH STATEMENT
+EXECUTE FUNCTION vitanex_lock_monitoring_lifecycle();

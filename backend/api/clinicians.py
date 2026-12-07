@@ -1,3 +1,46 @@
+from datetime import date
+from typing import Literal
+from backend.api.monitoring import (
+    fetch_monitoring_occurrences,
+    fetch_monitoring_adherence,
+)
+
+from backend.api.monitoring import (
+    create_monitoring_schedule,
+    update_monitoring_schedule,
+    fetch_monitoring_plan_schedules,
+)
+from backend.schemas.monitoring import (
+    MonitoringScheduleCreate,
+    MonitoringScheduleUpdate,
+)
+from backend.schemas.monitoring import (
+    MonitoringPlanCreate,
+    MonitoringPlanUpdate,
+)
+
+from datetime import date, datetime
+
+from fastapi import Query
+
+from backend.api.devices import (
+    fetch_patient_devices,
+    fetch_device_status_history,
+)
+
+from backend.api.monitoring import (
+    create_monitoring_plan,
+    fetch_monitoring_plan_history,
+    update_monitoring_plan,
+    fetch_active_monitoring_plan,
+    fetch_active_monitoring_schedules,
+)
+
+from backend.api.vitals import (
+    fetch_vital_history,
+    fetch_vital_reading,
+)
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 import os
 
@@ -6,6 +49,7 @@ from psycopg import errors
 from backend.auth.routes import password_hasher
 from backend.auth.security import get_current_clinician
 from backend.db.connection import get_api_connection
+from backend.auth.access_context import set_clinician_context
 
 router = APIRouter(prefix="/clinicians", tags=["Clinicians"])
 
@@ -37,19 +81,6 @@ class ClinicianProfileUpdate(BaseModel):
             self.phone = self.phone.strip() or None
 
         return self
-
-def set_clinician_context(cur, clinician_id: int):
-    cur.execute("SET LOCAL ROLE vitanex_clinician")
-
-    cur.execute(
-        "SELECT set_config('app.clinician_id', %s, true)",
-        (str(clinician_id),),
-    )
-
-    cur.execute(
-        "SELECT set_config('app.patient_id', '', true)"
-    )
-
 
 @router.get("/me")
 def get_my_profile(
@@ -348,3 +379,361 @@ def get_assigned_patient(
         )
 
     return patient
+
+
+@router.get("/patients/{patient_id}/vitals")
+def get_patient_vital_history(
+    patient_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=256),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    recorded_from: datetime | None = None,
+    recorded_to: datetime | None = None,
+    measurement_from: date | None = None,
+    measurement_to: date | None = None,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return vital history for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_vital_history(
+        patient_id=patient_id,
+        limit=limit,
+        cursor=cursor,
+        vital_type_id=vital_type_id,
+        recorded_from=recorded_from,
+        recorded_to=recorded_to,
+        measurement_from=measurement_from,
+        measurement_to=measurement_to,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/vitals/{reading_id}")
+def get_patient_vital_reading(
+    patient_id: int,
+    reading_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return a specific vital reading for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_vital_reading(
+        patient_id=patient_id,
+        reading_id=reading_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/devices")
+def get_patient_devices(
+    patient_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return registered devices for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_patient_devices(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/devices/{device_id}/status-history")
+def get_patient_device_status_history(
+    patient_id: int,
+    device_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return device status history for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_device_status_history(
+        patient_id=patient_id,
+        device_id=device_id,
+        limit=limit,
+        offset=offset,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/monitoring-plan")
+def get_patient_monitoring_plan(
+    patient_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return the active monitoring plan for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_active_monitoring_plan(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/monitoring-schedules")
+def get_patient_monitoring_schedules(
+    patient_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return active monitoring schedules for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_active_monitoring_schedules(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.post(
+    "/patients/{patient_id}/monitoring-plan",
+    status_code=201,
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+        403: {"description": "Plan creation is not permitted"},
+        404: {"description": "Patient not found"},
+        409: {"description": "Patient already has an active monitoring plan"},
+    },
+)
+def create_patient_monitoring_plan(
+    patient_id: int,
+    payload: MonitoringPlanCreate,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Create a monitoring plan for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
+
+    return create_monitoring_plan(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+        payload=payload,
+    )
+
+
+@router.patch(
+    "/patients/{patient_id}/monitoring-plan/{plan_id}",
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+        403: {"description": "Plan update is not permitted"},
+        404: {"description": "Patient or monitoring plan not found"},
+        409: {"description": "Monitoring plan is no longer active"},
+    },
+)
+def update_patient_monitoring_plan(
+    patient_id: int,
+    plan_id: int,
+    payload: MonitoringPlanUpdate,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Update an active monitoring plan for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
+
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
+        )
+
+    return update_monitoring_plan(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+        plan_id=plan_id,
+        payload=payload,
+    )
+
+
+@router.get(
+    "/patients/{patient_id}/monitoring-plans",
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+        404: {"description": "Patient not found"},
+    },
+)
+def get_patient_monitoring_plan_history(
+    patient_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Retrieve all monitoring plans for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
+
+    return fetch_monitoring_plan_history(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.post(
+    "/patients/{patient_id}/monitoring-plans/{plan_id}/schedules",
+    status_code=201,
+)
+def create_patient_monitoring_schedule(
+    patient_id: int,
+    plan_id: int,
+    payload: MonitoringScheduleCreate,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Create a monitoring schedule for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
+
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
+        )
+
+    return create_monitoring_schedule(
+        patient_id,
+        clinician_id,
+        plan_id,
+        payload,
+    )
+
+
+@router.patch(
+    "/patients/{patient_id}/monitoring-plans/{plan_id}/schedules/{schedule_id}",
+)
+def update_patient_monitoring_schedule(
+    patient_id: int,
+    plan_id: int,
+    schedule_id: int,
+    payload: MonitoringScheduleUpdate,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Update a monitoring schedule for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
+
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
+        )
+
+    if not 1 <= schedule_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring schedule not found",
+        )
+
+    return update_monitoring_schedule(
+        patient_id,
+        clinician_id,
+        plan_id,
+        schedule_id,
+        payload,
+    )
+
+
+@router.get(
+    "/patients/{patient_id}/monitoring-plans/{plan_id}/schedules",
+)
+def get_patient_monitoring_plan_schedules(
+    patient_id: int,
+    plan_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Retrieve all schedules associated with a monitoring plan."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
+
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
+        )
+
+    return fetch_monitoring_plan_schedules(
+        patient_id,
+        clinician_id,
+        plan_id,
+    )
+
+
+@router.get("/patients/{patient_id}/monitoring-occurrences")
+def get_patient_monitoring_occurrences(
+    patient_id: int,
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    status: Literal[
+        "PENDING", "COMPLETED", "MISSED", "CANCELLED"
+    ] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2147483647),
+    clinician_id: int = Depends(get_current_clinician),
+):
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(404, "Patient not found")
+
+    return fetch_monitoring_occurrences(
+        patient_id,
+        from_date,
+        to_date,
+        vital_type_id,
+        status,
+        limit,
+        offset,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/monitoring-adherence")
+def get_patient_monitoring_adherence(
+    patient_id: int,
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    clinician_id: int = Depends(get_current_clinician),
+):
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(404, "Patient not found")
+
+    return fetch_monitoring_adherence(
+        patient_id,
+        from_date,
+        to_date,
+        vital_type_id,
+        clinician_id=clinician_id,
+    )

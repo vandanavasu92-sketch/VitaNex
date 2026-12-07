@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.auth.security import get_current_patient
 from backend.db.connection import get_api_connection
+from backend.auth.access_context import set_patient_access_context
 
 router = APIRouter(prefix="/patients/me", tags=["Patient Devices"])
 
@@ -13,16 +14,21 @@ router = APIRouter(prefix="/patients/me", tags=["Patient Devices"])
     },
 )
 def get_my_devices(patient_id: int = Depends(get_current_patient)):
+    return fetch_patient_devices(patient_id)
+
+
+def fetch_patient_devices(
+    patient_id: int,
+    *,
+    clinician_id: int | None = None,
+):
+    """Retrieve registered devices for an authorized patient."""
+
     with get_api_connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
-                cur.execute("SET LOCAL ROLE vitanex_patient")
-                cur.execute(
-                    "SELECT set_config('app.patient_id', %s, true)",
-                    (str(patient_id),),
-                )
-                cur.execute(
-                    "SELECT set_config('app.clinician_id', '', true)"
+                set_patient_access_context(
+                    cur, patient_id, clinician_id
                 )
                 cur.execute(
                     """
@@ -52,15 +58,36 @@ def get_my_device_status_history(
     offset: int = Query(default=0, ge=0),
     patient_id: int = Depends(get_current_patient),
 ):
+    return fetch_device_status_history(
+        patient_id=patient_id,
+        device_id=device_id,
+        limit=limit,
+        offset=offset,
+    )
+
+
+def fetch_device_status_history(
+    patient_id: int,
+    device_id: int,
+    limit: int = 50,
+    offset: int = 0,
+    *,
+    clinician_id: int | None = None,
+):
+    """Retrieve device status history for an authorized patient."""
+
+    if not 1 <= device_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Device not found",
+        )
+
     with get_api_connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
-                cur.execute("SET LOCAL ROLE vitanex_patient")
-                cur.execute(
-                    "SELECT set_config('app.patient_id', %s, true)",
-                    (str(patient_id),),
+                set_patient_access_context(
+                    cur, patient_id, clinician_id
                 )
-                cur.execute("SELECT set_config('app.clinician_id', '', true)")
 
                 cur.execute(
                     """

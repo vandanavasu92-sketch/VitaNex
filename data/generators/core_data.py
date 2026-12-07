@@ -2,6 +2,7 @@ import random
 from datetime import date, timedelta
 
 from data.generators.export_data import export_to_csv
+from data.generators.synthetic_identity import SyntheticIdentityGenerator
 from data.generators.generate_dataset import OUTPUT_DIR, PATIENT_COUNT, SEED
 
 
@@ -38,12 +39,11 @@ CORE_FIELDS = {
 
 def generate_core_data():
     rng = random.Random(SEED)
+    identities = SyntheticIdentityGenerator(SEED + 10000)
     clinicians = [
         {
             "clinician_id": clinician_id,
-            "first_name": "Clinician",
-            "last_name": f"Demo {clinician_id:03d}",
-            "email": f"clinician{clinician_id:03d}@vitanex.example",
+            **identities.generate(),
             "created_at": CREATED_AT,
         }
         for clinician_id in range(1, CLINICIAN_COUNT + 1)
@@ -52,10 +52,8 @@ def generate_core_data():
         {
             "patient_id": patient_id,
             "clinician_id": 1 + (patient_id - 1) % CLINICIAN_COUNT,
-            "first_name": "Patient",
-            "last_name": f"Demo {patient_id:04d}",
+            **identities.generate(),
             "date_of_birth": date(1945, 1, 1) + timedelta(days=rng.randrange(365 * 60)),
-            "email": f"patient{patient_id:04d}@vitanex.example",
             "created_at": CREATED_AT,
         }
         for patient_id in range(1, PATIENT_COUNT + 1)

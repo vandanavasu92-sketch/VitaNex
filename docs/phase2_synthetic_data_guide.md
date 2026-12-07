@@ -68,3 +68,76 @@ Exit with `\\q`.
 - Do not reset identity sequences or manually rewrite clinician IDs. The generated data and loader are designed for a newly initialized database.
 - Do not run the full dataset generator for every unit test. Generate and load once, then reuse the demo database for read-only verification and application tests.
 - Keep `data/generated/` out of source control; it is already listed in `.gitignore`.
+
+## Synthetic identity generation
+
+Patient and clinician identities are generated using Faker
+37.12.0 with independent deterministic random seeds.
+
+The identity generator uses multiple locales to produce diverse
+fictional first and last names. Locale weights are illustrative
+and are not intended to represent actual population demographics.
+
+Email addresses follow the convention
+`firstname.lastname@vitanex.example`.
+
+Names are normalized to lowercase ASCII email components.
+When an email already exists, a numeric suffix is appended
+until a unique address is obtained. Uniqueness is enforced
+across both patient and clinician profiles.
+
+The reserved `.example` domain identifies these addresses
+as fictional and non-deliverable.
+
+Each user account reuses its corresponding profile email.
+Bulk synthetic account logins remain disabled by default.
+Selected demonstration accounts can be enabled using
+`scripts/setup_clinical_demo_accounts.py`.
+
+Synthetic identity generation is independent of patient
+registration. Newly registered patients continue to provide
+their own email addresses and passwords.
+
+### Identity verification results
+
+Local verification on December 7, 2026:
+
+| Metric | Result |
+|---|---:|
+| Synthetic patients | 3,000 |
+| Synthetic clinicians | 60 |
+| User accounts | 3,060 |
+| Globally unique email addresses | 3,060 |
+| Distinct full names | 3,022 |
+| Unchanged non-identity CSV files | 10 of 10 |
+
+Patient and clinician IDs, dates of birth, clinician assignments,
+device records and account relationships were verified against
+the original generated dataset.
+
+Only clinician.csv, patient.csv and user_account.csv were
+regenerated. SHA-256 checksums confirmed that all ten remaining
+CSV files were unchanged.
+
+Full database loading was completed successfully on December 7,
+2026, using the updated schema in vitanex_monitoring_validation.
+PostgreSQL verification confirmed 3,060 unique profile emails,
+3,060 unique account emails, zero profile-account email mismatches
+and 3,060 disabled synthetic account logins.
+
+All synthetic data count and relationship checks passed.
+The database contains 3,652,304 records across 22 tables,
+including 1,175,055 primary vital readings.
+
+The combined core, monitoring and clinical SQL loading duration
+was 51.729 seconds. The final database size was 636 MB.
+Detailed results are recorded in data_loading_metrics.md.
+
+Demonstration account activation and login verification are
+performed separately.
+
+### Automated identity tests
+
+Run from the repository root:
+
+    python -m unittest discover -s tests/data -p "test_*.py" -v
