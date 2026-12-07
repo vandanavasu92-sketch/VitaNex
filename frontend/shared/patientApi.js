@@ -97,3 +97,63 @@ export async function loadTrend(token, vitalId, signal, hours = 168) {
   } while (cursor);
   return { start, end, readings: readings.sort((a,b)=>new Date(a.recorded_at)-new Date(b.recorded_at) || Number(a.reading_id)-Number(b.reading_id)) };
 }
+
+export async function loadWellnessReadings(
+  token,
+  vitalId,
+  measurementFrom,
+  measurementTo,
+  signal
+) {
+  if (![8, 9].includes(vitalId)) {
+    throw new Error('Invalid wellness measurement type');
+  }
+
+  const params = {
+    vital_type_id: vitalId,
+    limit: 100,
+    ...(vitalId === 8
+      ? {
+          measurement_from: measurementFrom,
+          measurement_to: measurementTo,
+        }
+      : {}),
+  };
+
+  const readings = new Map();
+  const seenCursors = new Set();
+  let cursor = null;
+
+  do {
+    const page = await patientApi.history(
+      token,
+      {
+        ...params,
+        ...(cursor ? { cursor } : {}),
+      },
+      signal
+    );
+
+    for (const reading of page.items) {
+      if (reading.quality_status === 'VALID') {
+        readings.set(reading.reading_id, reading);
+      }
+    }
+
+    if (!page.has_more) {
+      break;
+    }
+
+    if (
+      !page.next_cursor ||
+      seenCursors.has(page.next_cursor)
+    ) {
+      throw new Error('Unable to complete wellness data retrieval');
+    }
+
+    cursor = page.next_cursor;
+    seenCursors.add(cursor);
+  } while (cursor);
+
+  return Array.from(readings.values());
+}

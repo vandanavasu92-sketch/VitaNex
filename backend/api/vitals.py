@@ -1,6 +1,6 @@
 import base64
 import binascii
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -415,6 +415,8 @@ def get_vital_reading_history(
     vital_type_id: int | None = Query(default=None, ge=1, le=9),
     recorded_from: datetime | None = Query(default=None),
     recorded_to: datetime | None = Query(default=None),
+    measurement_from: date | None = Query(default=None),
+    measurement_to: date | None = Query(default=None),
     patient_id: int = Depends(get_current_patient),
 ):
     """Return the authenticated patient's vital history, newest first."""
@@ -453,6 +455,37 @@ def get_vital_reading_history(
         conditions.append("vr.recorded_at < %s")
         params.append(recorded_to)
 
+    if measurement_from is not None or measurement_to is not None:
+        if vital_type_id not in (8, 9):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Measurement-date filters require Steps or Sleep",
+            )
+
+        if (
+            measurement_from is not None
+            and measurement_to is not None
+            and measurement_from >= measurement_to
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="measurement_from must be earlier than measurement_to",
+            )
+
+        measurement_date = (
+            "st.activity_date"
+            if vital_type_id == 8
+            else "(sl.sleep_end AT TIME ZONE 'UTC')::date"
+        )
+
+        if measurement_from is not None:
+            conditions.append(f"{measurement_date} >= %s")
+            params.append(measurement_from)
+
+        if measurement_to is not None:
+            conditions.append(f"{measurement_date} < %s")
+            params.append(measurement_to)
+
     if cursor is not None:
         cursor_time, cursor_id = decode_history_cursor(cursor)
         conditions.append(
@@ -479,9 +512,14 @@ def get_vital_reading_history(
                         vr.raw_value,
                         bp.systolic,
                         bp.diastolic,
+                        st.activity_date,
                         st.total_steps,
                         st.completeness_status,
+                        st.activity_type,
+                        sl.sleep_start,
+                        sl.sleep_end,
                         sl.duration_minutes,
+                        sl.session_type,
                         vr.recorded_at,
                         vr.received_at,
                         vr.source,
