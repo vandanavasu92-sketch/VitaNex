@@ -113,7 +113,12 @@ PY
 
 ## 7. Frontend integration
 
-The React screens are components, not a standalone frontend application. Import `ClinicalWorkspace` into the existing clinician route and `PatientClinical` into the existing patient route. Pass the authenticated JWT as the `token` prop. Configure the API base URL in `frontend/shared/clinicalApi.js` for the team's environment. Run the existing frontend build/test commands if the team repository has them.
+The clinician portal and patient follow-up pages are integrated
+through frontend/App.jsx.
+
+Use the existing team environment and API proxy configuration.
+
+Build from the frontend directory using npm run build.
 
 ## December 3, 2026 integration checkpoint
 
@@ -122,3 +127,35 @@ The isolated full integration run reported Phase 4: 7/7, Phase 5: 8/8 and notifi
 ## Completion criteria
 
 The contribution is verified only after Python tests pass, both database suites pass, API routes work with both roles, one worker cycle succeeds, demo SQL completes on a disposable database, and both screens build and work in the existing frontend.
+
+
+## December 7, 2026 clinical portal checkpoint
+
+Branch: feature/clinical-portal
+
+| Verification | Result |
+|---|---|
+| Python compilation | Passed |
+| Automated tests | 54 passed |
+| Subtests | 31 passed |
+| Targeted API regression | 14/14 passed |
+| Frontend production build | Passed |
+| Clinician pages | Browser functionality confirmed |
+| Clinical workflow persistence | Verified |
+| Follow-up completion and cancellation | Database verified |
+| Notification read status | Database verified |
+| Unauthorized records | Unchanged |
+
+The previous database integration results are historical.
+They were not rerun during this checkpoint.
+
+### Outstanding verification
+
+- Final cancellation and notification HTTP test summary not captured.
+- Combined team integration regression remains pending.
+- Additional historical, empty-state and role-specific coverage pending.
+- Production deployment and external notification delivery not verified.
+- Frontend bundle size warning remains non-blocking.
+- Illustrated clinician guide remains pending.
+
+All mutation tests must use isolated synthetic databases.

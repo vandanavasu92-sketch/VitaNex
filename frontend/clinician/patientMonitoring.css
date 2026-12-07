@@ -1,0 +1,265 @@
+
+.cpm-section {
+  background: #fff;
+  border: 1px solid #dbe5e4;
+  border-radius: 14px;
+  padding: 22px;
+  margin: 20px 0;
+  color: #172b2b;
+  display: grid;
+  gap: 16px;
+}
+
+.cpm-section h2,
+.cpm-section h3,
+.cpm-section p {
+  margin: 0;
+}
+
+.cpm-section h2 {
+  font-size: 1.25rem;
+  color: #134e4a;
+}
+
+.cpm-section h3 {
+  font-size: 1rem;
+  color: #134e4a;
+}
+
+.cpm-section p {
+  font-size: 0.88rem;
+  color: #526565;
+  line-height: 1.5;
+}
+
+.cpm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cpm-section button {
+  border: 1px solid #b8d6d2;
+  background: #fff;
+  color: #115e59;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.cpm-section button:hover:not(:disabled) {
+  background: #f0fdfa;
+}
+
+.cpm-section button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cpm-section button:focus-visible,
+.cpm-section select:focus-visible {
+  outline: 2px solid #0d9488;
+  outline-offset: 2px;
+}
+
+.cpm-select {
+  display: grid;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cpm-select select {
+  width: 100%;
+  background: #fff;
+  color: #172b2b;
+  border: 1px solid #b8d6d2;
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+}
+
+.cpm-plan,
+.cpm-schedule {
+  border: 1px solid #dbe5e4;
+  border-radius: 10px;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.cpm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 12px;
+}
+
+.cpm-field {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.cpm-field span {
+  font-size: 0.78rem;
+  color: #526565;
+}
+
+.cpm-field strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.cpm-status {
+  border: 1px solid #b8d6d2;
+  background: #f0fdfa;
+  color: #115e59;
+  border-radius: 20px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.cpm-schedules {
+  display: grid;
+  gap: 10px;
+}
+
+.cpm-details {
+  border-top: 1px solid #dbe5e4;
+  padding: 14px 0 0;
+}
+
+.cpm-wide {
+  grid-column: 1 / -1;
+}
+
+.cpm-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  font-size: 0.85rem;
+}
+
+.cpm-section .cpm-warning {
+  color: #92400e;
+  background: #fffbeb;
+  padding: 10px;
+  border-radius: 8px;
+}
+
+.cpm-section .cpm-error {
+  color: #991b1b;
+}
+
+@media (max-width: 600px) {
+  .cpm-section {
+    padding: 14px;
+  }
+
+  .cpm-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .cpm-row {
+    align-items: flex-start;
+  }
+
+  .cpm-pagination {
+    justify-content: space-between;
+  }
+}
+
+/* Consistent monitoring schedule alignment */
+.cpm-schedule > .cpm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px 120px;
+  align-items: center;
+  gap: 16px;
+}
+
+.cpm-schedule > .cpm-row > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cpm-schedule > .cpm-row > .cpm-status {
+  justify-self: center;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cpm-schedule > .cpm-row > button {
+  justify-self: end;
+  width: 120px;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .cpm-schedule > .cpm-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .cpm-schedule > .cpm-row > button {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+/* Clinical UI refinement */
+.cpm-section {
+  padding: 18px;
+  margin: 16px 0;
+  gap: 14px;
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.cpm-section h2 {
+  font-size: 20px;
+}
+
+.cpm-section h3 {
+  font-size: 16px;
+}
+
+.cpm-plan,
+.cpm-schedule {
+  padding: 14px;
+  min-width: 0;
+}
+
+.cpm-section button {
+  box-sizing: border-box;
+  min-height: 38px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cpm-status {
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.cpm-grid {
+  grid-template-columns:
+    repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+}
+
+.cpm-pagination {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .cpm-section {
+    padding: 12px;
+  }
+}

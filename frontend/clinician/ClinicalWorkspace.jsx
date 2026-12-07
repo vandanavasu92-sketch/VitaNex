@@ -1,5 +1,6 @@
 
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { clinicalApi } from '../shared/clinicalApi';
 import './clinical.css';
 
@@ -12,6 +13,7 @@ const outcomes = [
 ];
 
 export default function ClinicalWorkspace({ token }) {
+  const navigate = useNavigate();
   const [alerts, setAlerts] = useState([]);
   const [followUps, setFollowUps] = useState([]);
   const [notifications, setNotifications] = useState([]);
@@ -205,7 +207,7 @@ export default function ClinicalWorkspace({ token }) {
                 selected?.alert?.alert_id === a.alert_id ? 'selected' : ''
               }`}
               key={a.alert_id}
-              onClick={() => openAlert(a.alert_id)}
+              onClick={() => navigate(`/clinician/alerts/${a.alert_id}`)}
             >
               <span className={`clinical-severity ${a.severity.toLowerCase()}`}>
                 {a.severity}

@@ -1,0 +1,98 @@
+.pd-section { min-width: 0; color: #0f172a; }
+.pd-section * { box-sizing: border-box; }
+.pd-section .pd-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.pd-section .pd-heading > div { min-width: 0; flex: 1; }
+.pd-section h2, .pd-section h3, .pd-section h4 { margin: 0; color: #0f172a; }
+.pd-section h2 { display: flex; align-items: center; gap: 9px; font-size: 20px; }
+.pd-section h2 svg { color: #0d9488; flex-shrink: 0; }
+.pd-section h3 { font-size: 17px; }
+.pd-section p { margin: 5px 0 0; color: #64748b; font-size: 13px; }
+.pd-section .pd-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 13px; background: #fff; color: #0f766e; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pd-section .pd-button:hover:not(:disabled) { background: #f0fdfa; border-color: #0d9488; }
+.pd-section .pd-button:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
+.pd-section .pd-button:disabled { opacity: .5; cursor: not-allowed; }
+.pd-section .pd-summary, .pd-section .pd-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-top: 16px; }
+.pd-section .pd-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; }
+.pd-section .pd-field span { color: #64748b; font-size: 12px; }
+.pd-section .pd-field strong { color: #0f172a; font-size: 14px; overflow-wrap: anywhere; white-space: normal; }
+.pd-section .pd-summary strong { font-size: 25px; color: #0f766e; }
+.pd-section .pd-device { margin-top: 16px; padding: 18px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.pd-section .pd-status { border: 1px solid #cbd5e1; border-radius: 20px; padding: 5px 10px; font-size: 12px; font-weight: 600; color: #334155; background: #f8fafc; }
+.pd-section .pd-battery { margin-top: 16px; }
+.pd-section .pd-battery > div:first-child { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.pd-section .pd-battery-track { height: 8px; border-radius: 8px; background: #e2e8f0; overflow: hidden; margin-top: 8px; }
+.pd-section .pd-battery-track > div { height: 100%; background: #0d9488; border-radius: inherit; }
+.pd-section .pd-toggle { width: 100%; margin-top: 16px; }
+.pd-section .pd-history { margin-top: 14px; padding: 16px; border: 1px solid #99f6e4; border-radius: 10px; background: #f0fdfa; }
+.pd-section .pd-event { margin-top: 12px; padding: 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; }
+.pd-section .pd-event h4 { font-size: 14px; }
+.pd-section .pd-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; font-size: 13px; }
+.pd-section .pd-empty, .pd-section .pd-error { padding: 16px; margin-top: 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; font-size: 14px; }
+.pd-section .pd-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #b91c1c; }
+@media (max-width: 650px) {
+  .pd-section .pd-device, .pd-section .pd-history { padding: 12px; }
+  .pd-section .pd-fields { grid-template-columns: 1fr; }
+}
+
+/* Clinical UI refinement */
+.pd-section {
+  color: #172b2b;
+}
+
+.pd-section h2,
+.pd-section h3,
+.pd-section h4 {
+  color: #134e4a;
+}
+
+.pd-section h2 {
+  font-size: 20px;
+}
+
+.pd-section h3 {
+  font-size: 16px;
+}
+
+.pd-section p {
+  color: #526565;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.pd-section .pd-device {
+  padding: 14px;
+  margin-top: 14px;
+  border-color: #dbe5e4;
+}
+
+.pd-section .pd-field {
+  border-color: #dbe5e4;
+}
+
+.pd-section .pd-field strong {
+  color: #172b2b;
+}
+
+.pd-section .pd-button {
+  min-height: 38px;
+  border-color: #b8d6d2;
+  color: #115e59;
+}
+
+.pd-section .pd-summary strong {
+  color: #115e59;
+}
+
+.pd-section .pd-event {
+  padding: 12px;
+  border-color: #dbe5e4;
+}
+
+.pd-section .pd-history {
+  padding: 14px;
+}
+
+.pd-section .pd-status {
+  white-space: nowrap;
+  line-height: 1.4;
+}
