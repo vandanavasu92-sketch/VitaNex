@@ -8,20 +8,68 @@ CREATE TABLE scheduled_reading_occurrence (
  schedule_id BIGINT NOT NULL REFERENCES monitoring_schedule(schedule_id),
  due_at TIMESTAMPTZ NOT NULL,
  grace_deadline_at TIMESTAMPTZ NOT NULL,
- status VARCHAR(10) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','COMPLETED','MISSED')),
+ expected_source VARCHAR(10)
+    CHECK (expected_source IN ('MANUAL', 'DEVICE')),
+
+expected_device_id BIGINT REFERENCES device(device_id),
+
+escalation_delay_minutes INTEGER
+    CHECK (escalation_delay_minutes > 0),
+
+CONSTRAINT ck_occurrence_expected_source CHECK (
+    (
+        expected_source IS NULL
+        AND expected_device_id IS NULL
+    )
+    OR (
+        expected_source IS NOT NULL
+        AND (
+            (
+                expected_source = 'MANUAL'
+                AND expected_device_id IS NULL
+            )
+            OR (
+                expected_source = 'DEVICE'
+                AND expected_device_id IS NOT NULL
+            )
+        )
+    )
+),
+ status VARCHAR(10) NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING', 'COMPLETED', 'MISSED', 'CANCELLED')),
  matched_reading_id BIGINT UNIQUE REFERENCES vital_reading(reading_id),
  completed_at TIMESTAMPTZ,
  missed_at TIMESTAMPTZ,
  last_evaluated_at TIMESTAMPTZ,
- CONSTRAINT uq_occurrence_slot UNIQUE (schedule_id, due_at),
  CONSTRAINT ck_occurrence_grace CHECK (grace_deadline_at >= due_at),
  CONSTRAINT ck_occurrence_missed_after_grace CHECK (missed_at IS NULL OR missed_at >= grace_deadline_at),
  -- COMPLETED with missed_at set = marked missed first, then reconciled by a late reading
  CONSTRAINT ck_occurrence_state CHECK (
-  (status='PENDING'   AND matched_reading_id IS NULL     AND completed_at IS NULL     AND missed_at IS NULL) OR
-  (status='MISSED'    AND matched_reading_id IS NULL     AND completed_at IS NULL     AND missed_at IS NOT NULL) OR
-  (status='COMPLETED' AND matched_reading_id IS NOT NULL AND completed_at IS NOT NULL))
+    (
+        status IN ('PENDING', 'CANCELLED')
+        AND matched_reading_id IS NULL
+        AND completed_at IS NULL
+        AND missed_at IS NULL
+    )
+    OR
+    (
+        status = 'MISSED'
+        AND matched_reading_id IS NULL
+        AND completed_at IS NULL
+        AND missed_at IS NOT NULL
+    )
+    OR
+    (
+        status = 'COMPLETED'
+        AND matched_reading_id IS NOT NULL
+        AND completed_at IS NOT NULL
+    ))
 );
+
+-- Prevent duplicate non-cancelled occurrences for a scheduled time.
+CREATE UNIQUE INDEX uq_occurrence_slot
+ON scheduled_reading_occurrence (schedule_id, due_at)
+WHERE status <> 'CANCELLED';
 
 CREATE TABLE alert_rule (
  rule_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
