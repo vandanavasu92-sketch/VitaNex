@@ -1,6 +1,6 @@
 import base64
 import binascii
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -12,6 +12,10 @@ from backend.auth.security import (
     get_current_patient,
 )
 from backend.db.connection import get_api_connection
+from backend.auth.access_context import (
+    set_patient_context,
+    set_patient_access_context,
+)
 from backend.schemas.vitals import VitalReadingCreate
 from common.device_compatibility import is_device_compatible
 
@@ -82,20 +86,6 @@ CANONICAL_ORIGINAL_UNITS = {
     5: "C",
     6: "kg",
 }
-
-def set_patient_context(cur, patient_id: int) -> None:
-    """Set the transaction-local database role and patient identity."""
-
-    cur.execute("SET LOCAL ROLE vitanex_patient")
-
-    cur.execute(
-        "SELECT set_config('app.patient_id', %s, true)",
-        (str(patient_id),),
-    )
-
-    cur.execute(
-        "SELECT set_config('app.clinician_id', '', true)"
-    )
 
 def encode_history_cursor(recorded_at: datetime, reading_id: int) -> str:
     """Encode a vital reading's ordering keys as a pagination cursor."""
@@ -415,9 +405,37 @@ def get_vital_reading_history(
     vital_type_id: int | None = Query(default=None, ge=1, le=9),
     recorded_from: datetime | None = Query(default=None),
     recorded_to: datetime | None = Query(default=None),
+    measurement_from: date | None = Query(default=None),
+    measurement_to: date | None = Query(default=None),
     patient_id: int = Depends(get_current_patient),
 ):
     """Return the authenticated patient's vital history, newest first."""
+
+    return fetch_vital_history(
+        patient_id=patient_id,
+        limit=limit,
+        cursor=cursor,
+        vital_type_id=vital_type_id,
+        recorded_from=recorded_from,
+        recorded_to=recorded_to,
+        measurement_from=measurement_from,
+        measurement_to=measurement_to,
+    )
+
+
+def fetch_vital_history(
+    patient_id: int,
+    limit: int = 50,
+    cursor: str | None = None,
+    vital_type_id: int | None = None,
+    recorded_from: datetime | None = None,
+    recorded_to: datetime | None = None,
+    measurement_from: date | None = None,
+    measurement_to: date | None = None,
+    *,
+    clinician_id: int | None = None,
+):
+    """Retrieve paginated vital history for an authorized patient."""
 
     for name, value in (
         ("recorded_from", recorded_from),
@@ -453,6 +471,37 @@ def get_vital_reading_history(
         conditions.append("vr.recorded_at < %s")
         params.append(recorded_to)
 
+    if measurement_from is not None or measurement_to is not None:
+        if vital_type_id not in (8, 9):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Measurement-date filters require Steps or Sleep",
+            )
+
+        if (
+            measurement_from is not None
+            and measurement_to is not None
+            and measurement_from >= measurement_to
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="measurement_from must be earlier than measurement_to",
+            )
+
+        measurement_date = (
+            "st.activity_date"
+            if vital_type_id == 8
+            else "(sl.sleep_end AT TIME ZONE 'UTC')::date"
+        )
+
+        if measurement_from is not None:
+            conditions.append(f"{measurement_date} >= %s")
+            params.append(measurement_from)
+
+        if measurement_to is not None:
+            conditions.append(f"{measurement_date} < %s")
+            params.append(measurement_to)
+
     if cursor is not None:
         cursor_time, cursor_id = decode_history_cursor(cursor)
         conditions.append(
@@ -466,7 +515,7 @@ def get_vital_reading_history(
     with get_api_connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
-                set_patient_context(cur, patient_id)
+                set_patient_access_context(cur, patient_id, clinician_id)
 
                 cur.execute(
                     f"""
@@ -479,9 +528,14 @@ def get_vital_reading_history(
                         vr.raw_value,
                         bp.systolic,
                         bp.diastolic,
+                        st.activity_date,
                         st.total_steps,
                         st.completeness_status,
+                        st.activity_type,
+                        sl.sleep_start,
+                        sl.sleep_end,
                         sl.duration_minutes,
+                        sl.session_type,
                         vr.recorded_at,
                         vr.received_at,
                         vr.source,
@@ -534,6 +588,20 @@ def get_vital_reading(
 ):
     """Return one vital reading belonging to the authenticated patient."""
 
+    return fetch_vital_reading(
+        patient_id=patient_id,
+        reading_id=reading_id,
+    )
+
+
+def fetch_vital_reading(
+    patient_id: int,
+    reading_id: int,
+    *,
+    clinician_id: int | None = None,
+):
+    """Retrieve a vital reading for an authorized patient."""
+
     if not 1 <= reading_id <= 9223372036854775807:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -543,7 +611,7 @@ def get_vital_reading(
     with get_api_connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
-                set_patient_context(cur, patient_id)
+                set_patient_access_context(cur, patient_id, clinician_id)
 
                 cur.execute(
                     """

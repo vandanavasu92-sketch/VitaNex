@@ -1,5 +1,46 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Query, Path
-from datetime import datetime
+from typing import Literal
+from backend.api.monitoring import (
+    fetch_monitoring_occurrences,
+    fetch_monitoring_adherence,
+)
+
+from backend.api.monitoring import (
+    create_monitoring_schedule,
+    update_monitoring_schedule,
+    fetch_monitoring_plan_schedules,
+)
+from backend.schemas.monitoring import (
+    MonitoringScheduleCreate,
+    MonitoringScheduleUpdate,
+)
+from backend.schemas.monitoring import (
+    MonitoringPlanCreate,
+    MonitoringPlanUpdate,
+)
+
+from datetime import date, datetime
+
+from fastapi import Query
+
+from backend.api.devices import (
+    fetch_patient_devices,
+    fetch_device_status_history,
+)
+
+from backend.api.monitoring import (
+    create_monitoring_plan,
+    fetch_monitoring_plan_history,
+    update_monitoring_plan,
+    fetch_active_monitoring_plan,
+    fetch_active_monitoring_schedules,
+)
+
+from backend.api.vitals import (
+    fetch_vital_history,
+    fetch_vital_reading,
+)
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 import os
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
@@ -7,10 +48,7 @@ from psycopg import errors
 from backend.auth.routes import password_hasher
 from backend.auth.security import get_current_clinician
 from backend.db.connection import get_api_connection
-from backend.api.vitals import (
-    encode_history_cursor,
-    decode_history_cursor,
-)
+from backend.auth.access_context import set_clinician_context
 
 router = APIRouter(prefix="/clinicians", tags=["Clinicians"])
 
@@ -42,19 +80,6 @@ class ClinicianProfileUpdate(BaseModel):
             self.phone = self.phone.strip() or None
 
         return self
-
-def set_clinician_context(cur, clinician_id: int):
-    cur.execute("SET LOCAL ROLE vitanex_clinician")
-
-    cur.execute(
-        "SELECT set_config('app.clinician_id', %s, true)",
-        (str(clinician_id),),
-    )
-
-    cur.execute(
-        "SELECT set_config('app.patient_id', '', true)"
-    )
-
 
 @router.get("/me")
 def get_my_profile(
@@ -336,15 +361,10 @@ def get_assigned_patient(
                 # RLS prevents access to unassigned patients.
                 cur.execute(
                     """
-                    SELECT patient_id,
-                           first_name,
-                           last_name,
-                           email,
-                           clinician_id,
-                           date_of_birth,
-                           phone,
-                           account_status,
-                           created_at
+                    SELECT patient_id, first_name, last_name,
+                           email, clinician_id,
+                           date_of_birth, phone,
+                           account_status, created_at
                     FROM public.patient
                     WHERE patient_id = %s
                     """,
@@ -362,549 +382,363 @@ def get_assigned_patient(
     return patient
 
 
-
-# ============================================================
-# Assigned Patient Vital Reading History and Details
-# ============================================================
-
-def require_assigned_patient(
-    cur,
+@router.get("/patients/{patient_id}/vitals")
+def get_patient_vital_history(
     patient_id: int,
-    clinician_id: int,
-) -> None:
-    """Verify patient assignment within the clinician RLS context."""
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=256),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    recorded_from: datetime | None = None,
+    recorded_to: datetime | None = None,
+    measurement_from: date | None = None,
+    measurement_to: date | None = None,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return vital history for an assigned patient."""
 
-    cur.execute(
-        """
-        SELECT patient_id
-        FROM public.patient
-        WHERE patient_id = %s
-          AND clinician_id = %s
-        """,
-        (patient_id, clinician_id),
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_vital_history(
+        patient_id=patient_id,
+        limit=limit,
+        cursor=cursor,
+        vital_type_id=vital_type_id,
+        recorded_from=recorded_from,
+        recorded_to=recorded_to,
+        measurement_from=measurement_from,
+        measurement_to=measurement_to,
+        clinician_id=clinician_id,
     )
 
-    if cur.fetchone() is None:
+
+@router.get("/patients/{patient_id}/vitals/{reading_id}")
+def get_patient_vital_reading(
+    patient_id: int,
+    reading_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return a specific vital reading for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_vital_reading(
+        patient_id=patient_id,
+        reading_id=reading_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/devices")
+def get_patient_devices(
+    patient_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return registered devices for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_patient_devices(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/devices/{device_id}/status-history")
+def get_patient_device_status_history(
+    patient_id: int,
+    device_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return device status history for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_device_status_history(
+        patient_id=patient_id,
+        device_id=device_id,
+        limit=limit,
+        offset=offset,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/monitoring-plan")
+def get_patient_monitoring_plan(
+    patient_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return the active monitoring plan for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_active_monitoring_plan(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/monitoring-schedules")
+def get_patient_monitoring_schedules(
+    patient_id: int,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Return active monitoring schedules for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    return fetch_active_monitoring_schedules(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
+
+
+@router.post(
+    "/patients/{patient_id}/monitoring-plan",
+    status_code=201,
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+        403: {"description": "Plan creation is not permitted"},
+        404: {"description": "Patient not found"},
+        409: {"description": "Patient already has an active monitoring plan"},
+    },
+)
+def create_patient_monitoring_plan(
+    patient_id: int,
+    payload: MonitoringPlanCreate,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Create a monitoring plan for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
         raise HTTPException(
             status_code=404,
             detail="Patient not found",
         )
 
+    return create_monitoring_plan(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+        payload=payload,
+    )
 
-@router.get("/patients/{patient_id}/vitals")
-def get_assigned_patient_vitals(
-    patient_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    limit: int = Query(
-        default=50,
-        ge=1,
-        le=100,
-    ),
-    cursor: str | None = Query(
-        default=None,
-        max_length=256,
-    ),
-    vital_type_id: int | None = Query(
-        default=None,
-        ge=1,
-        le=9,
-    ),
-    recorded_from: datetime | None = Query(default=None),
-    recorded_to: datetime | None = Query(default=None),
+
+@router.patch(
+    "/patients/{patient_id}/monitoring-plan/{plan_id}",
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+        403: {"description": "Plan update is not permitted"},
+        404: {"description": "Patient or monitoring plan not found"},
+        409: {"description": "Monitoring plan is no longer active"},
+    },
+)
+def update_patient_monitoring_plan(
+    patient_id: int,
+    plan_id: int,
+    payload: MonitoringPlanUpdate,
     clinician_id: int = Depends(get_current_clinician),
 ):
-    """Return an assigned patient's vital history, newest first."""
+    """Update an active monitoring plan for an assigned patient."""
 
-    for name, value in (
-        ("recorded_from", recorded_from),
-        ("recorded_to", recorded_to),
-    ):
-        if value is not None and value.utcoffset() is None:
-            raise HTTPException(
-                status_code=422,
-                detail=f"{name} must include a timezone",
-            )
-
-    if (
-        recorded_from is not None
-        and recorded_to is not None
-        and recorded_from >= recorded_to
-    ):
+    if not 1 <= patient_id <= 9223372036854775807:
         raise HTTPException(
-            status_code=422,
-            detail=(
-                "recorded_from must be earlier "
-                "than recorded_to"
-            ),
+            status_code=404,
+            detail="Patient not found",
         )
 
-    conditions = ["vr.patient_id = %s"]
-    params = [patient_id]
-
-    if vital_type_id is not None:
-        conditions.append("vr.vital_type_id = %s")
-        params.append(vital_type_id)
-
-    if recorded_from is not None:
-        conditions.append("vr.recorded_at >= %s")
-        params.append(recorded_from)
-
-    if recorded_to is not None:
-        conditions.append("vr.recorded_at < %s")
-        params.append(recorded_to)
-
-    if cursor is not None:
-        cursor_time, cursor_id = decode_history_cursor(cursor)
-
-        conditions.append(
-            "(vr.recorded_at, vr.reading_id) < (%s, %s)"
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
         )
 
-        params.extend([cursor_time, cursor_id])
-
-    where_clause = " AND ".join(conditions)
-    params.append(limit + 1)
-
-    with get_api_connection() as conn:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                set_clinician_context(cur, clinician_id)
-
-                require_assigned_patient(
-                    cur,
-                    patient_id,
-                    clinician_id,
-                )
-
-                cur.execute(
-                    f"""
-                    SELECT
-                        vr.reading_id,
-                        vr.patient_id,
-                        vr.vital_type_id,
-                        vt.vital_name,
-                        vt.canonical_unit,
-                        vr.device_id,
-                        vr.numeric_value,
-                        vr.raw_value,
-                        bp.systolic,
-                        bp.diastolic,
-                        st.total_steps,
-                        st.completeness_status,
-                        sl.duration_minutes,
-                        vr.recorded_at,
-                        vr.received_at,
-                        vr.source,
-                        vr.quality_status
-                    FROM public.vital_reading AS vr
-                    JOIN public.vital_type AS vt
-                        ON vt.vital_type_id = vr.vital_type_id
-                    LEFT JOIN public.blood_pressure_detail AS bp
-                        ON bp.reading_id = vr.reading_id
-                    LEFT JOIN public.step_aggregate AS st
-                        ON st.reading_id = vr.reading_id
-                    LEFT JOIN public.sleep_session AS sl
-                        ON sl.reading_id = vr.reading_id
-                    WHERE {where_clause}
-                    ORDER BY
-                        vr.recorded_at DESC,
-                        vr.reading_id DESC
-                    LIMIT %s
-                    """,
-                    params,
-                )
-
-                rows = cur.fetchall()
-
-    has_more = len(rows) > limit
-    items = rows[:limit]
-    next_cursor = None
-
-    if has_more:
-        last = items[-1]
-
-        next_cursor = encode_history_cursor(
-            last["recorded_at"],
-            last["reading_id"],
-        )
-
-    return {
-        "items": items,
-        "has_more": has_more,
-        "next_cursor": next_cursor,
-    }
-
-
-@router.get("/patients/{patient_id}/vitals/{reading_id}")
-def get_assigned_patient_vital_detail(
-    patient_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    reading_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    clinician_id: int = Depends(get_current_clinician),
-):
-    """Return a reading and context for an assigned patient."""
-
-    with get_api_connection() as conn:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                set_clinician_context(cur, clinician_id)
-
-                require_assigned_patient(
-                    cur,
-                    patient_id,
-                    clinician_id,
-                )
-
-                cur.execute(
-                    """
-                    SELECT
-                        vr.reading_id,
-                        vr.patient_id,
-                        vr.vital_type_id,
-                        vt.vital_name,
-                        vt.canonical_unit,
-                        vr.device_id,
-                        vr.numeric_value,
-                        vr.raw_value,
-                        vr.original_unit,
-                        vr.recorded_at,
-                        vr.received_at,
-                        vr.source,
-                        vr.quality_status,
-                        bp.systolic,
-                        bp.diastolic,
-                        st.activity_date,
-                        st.total_steps,
-                        st.completeness_status,
-                        st.activity_type,
-                        sl.sleep_start,
-                        sl.sleep_end,
-                        sl.duration_minutes,
-                        sl.session_type,
-                        sl.interruption_details
-                    FROM public.vital_reading AS vr
-                    JOIN public.vital_type AS vt
-                        ON vt.vital_type_id = vr.vital_type_id
-                    LEFT JOIN public.blood_pressure_detail AS bp
-                        ON bp.reading_id = vr.reading_id
-                    LEFT JOIN public.step_aggregate AS st
-                        ON st.reading_id = vr.reading_id
-                    LEFT JOIN public.sleep_session AS sl
-                        ON sl.reading_id = vr.reading_id
-                    WHERE vr.patient_id = %s
-                      AND vr.reading_id = %s
-                    """,
-                    (patient_id, reading_id),
-                )
-
-                reading = cur.fetchone()
-
-                if reading is None:
-                    raise HTTPException(
-                        status_code=404,
-                        detail="Vital reading not found",
-                    )
-
-                cur.execute(
-                    """
-                    SELECT
-                        context_type,
-                        context_value
-                    FROM public.reading_context
-                    WHERE reading_id = %s
-                    ORDER BY context_type
-                    """,
-                    (reading_id,),
-                )
-
-                reading["contexts"] = cur.fetchall()
-
-    return reading
-
-
-# ============================================================
-# Assigned Patient Devices and Device Status History
-# ============================================================
-
-
-@router.get("/patients/{patient_id}/devices")
-def get_assigned_patient_devices(
-    patient_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    clinician_id: int = Depends(get_current_clinician),
-):
-    """Return registered devices for an assigned patient."""
-
-    with get_api_connection() as conn:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                set_clinician_context(cur, clinician_id)
-
-                require_assigned_patient(
-                    cur,
-                    patient_id,
-                    clinician_id,
-                )
-
-                cur.execute(
-                    """
-                    SELECT
-                        device_id,
-                        patient_id,
-                        device_type,
-                        device_name,
-                        device_identifier,
-                        current_status,
-                        battery_level,
-                        last_sync_at,
-                        sync_timeout_minutes,
-                        registered_at
-                    FROM public.device
-                    WHERE patient_id = %s
-                    ORDER BY device_id
-                    """,
-                    (patient_id,),
-                )
-
-                return cur.fetchall()
+    return update_monitoring_plan(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+        plan_id=plan_id,
+        payload=payload,
+    )
 
 
 @router.get(
-    "/patients/{patient_id}/devices/{device_id}/status-history"
+    "/patients/{patient_id}/monitoring-plans",
+    responses={
+        401: {"description": "Invalid or expired authentication token"},
+        404: {"description": "Patient not found"},
+    },
 )
-def get_assigned_patient_device_status_history(
-    patient_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    device_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    limit: int = Query(
-        default=50,
-        ge=1,
-        le=100,
-    ),
-    offset: int = Query(
-        default=0,
-        ge=0,
-        le=9223372036854775807,
-    ),
+def get_patient_monitoring_plan_history(
+    patient_id: int,
     clinician_id: int = Depends(get_current_clinician),
 ):
-    """Return status history for an assigned patient's device."""
+    """Retrieve all monitoring plans for an assigned patient."""
 
-    with get_api_connection() as conn:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                set_clinician_context(cur, clinician_id)
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
 
-                require_assigned_patient(
-                    cur,
-                    patient_id,
-                    clinician_id,
-                )
-
-                # Verify that the device belongs to this patient.
-                cur.execute(
-                    """
-                    SELECT device_id
-                    FROM public.device
-                    WHERE device_id = %s
-                      AND patient_id = %s
-                    """,
-                    (device_id, patient_id),
-                )
-
-                if cur.fetchone() is None:
-                    raise HTTPException(
-                        status_code=404,
-                        detail="Device not found",
-                    )
-
-                cur.execute(
-                    """
-                    SELECT
-                        h.device_event_id,
-                        h.device_id,
-                        h.event_type,
-                        h.occurred_at,
-                        h.received_at,
-                        h.event_details
-                    FROM public.device_status_history AS h
-                    JOIN public.device AS d
-                        ON d.device_id = h.device_id
-                    WHERE h.device_id = %s
-                      AND d.patient_id = %s
-                    ORDER BY
-                        h.occurred_at DESC,
-                        h.device_event_id DESC
-                    LIMIT %s OFFSET %s
-                    """,
-                    (
-                        device_id,
-                        patient_id,
-                        limit,
-                        offset,
-                    ),
-                )
-
-                return cur.fetchall()
+    return fetch_monitoring_plan_history(
+        patient_id=patient_id,
+        clinician_id=clinician_id,
+    )
 
 
-# ============================================================
-# Assigned Patient Monitoring Plans and Schedules
-# ============================================================
-
-
-@router.get("/patients/{patient_id}/monitoring-plans")
-def get_assigned_patient_monitoring_plans(
-    patient_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
+@router.post(
+    "/patients/{patient_id}/monitoring-plans/{plan_id}/schedules",
+    status_code=201,
+)
+def create_patient_monitoring_schedule(
+    patient_id: int,
+    plan_id: int,
+    payload: MonitoringScheduleCreate,
     clinician_id: int = Depends(get_current_clinician),
 ):
-    """Return monitoring plans for an assigned patient."""
+    """Create a monitoring schedule for an assigned patient."""
 
-    with get_api_connection() as conn:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                set_clinician_context(cur, clinician_id)
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
 
-                require_assigned_patient(
-                    cur,
-                    patient_id,
-                    clinician_id,
-                )
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
+        )
 
-                cur.execute(
-                    """
-                    SELECT
-                        plan_id,
-                        patient_id,
-                        clinician_id,
-                        plan_name,
-                        start_date,
-                        end_date,
-                        status,
-                        created_at
-                    FROM public.monitoring_plan
-                    WHERE patient_id = %s
-                    ORDER BY
-                        CASE
-                            WHEN status = 'ACTIVE' THEN 0
-                            ELSE 1
-                        END,
-                        start_date DESC,
-                        plan_id DESC
-                    """,
-                    (patient_id,),
-                )
+    return create_monitoring_schedule(
+        patient_id,
+        clinician_id,
+        plan_id,
+        payload,
+    )
 
-                return cur.fetchall()
+
+@router.patch(
+    "/patients/{patient_id}/monitoring-plans/{plan_id}/schedules/{schedule_id}",
+)
+def update_patient_monitoring_schedule(
+    patient_id: int,
+    plan_id: int,
+    schedule_id: int,
+    payload: MonitoringScheduleUpdate,
+    clinician_id: int = Depends(get_current_clinician),
+):
+    """Update a monitoring schedule for an assigned patient."""
+
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
+
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
+        )
+
+    if not 1 <= schedule_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring schedule not found",
+        )
+
+    return update_monitoring_schedule(
+        patient_id,
+        clinician_id,
+        plan_id,
+        schedule_id,
+        payload,
+    )
 
 
 @router.get(
-    "/patients/{patient_id}/monitoring-plans/{plan_id}/schedules"
+    "/patients/{patient_id}/monitoring-plans/{plan_id}/schedules",
 )
-def get_assigned_patient_monitoring_schedules(
-    patient_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    plan_id: int = Path(
-        ge=1,
-        le=9223372036854775807,
-    ),
-    limit: int = Query(
-        default=50,
-        ge=1,
-        le=100,
-    ),
-    offset: int = Query(
-        default=0,
-        ge=0,
-        le=9223372036854775807,
-    ),
+def get_patient_monitoring_plan_schedules(
+    patient_id: int,
+    plan_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     clinician_id: int = Depends(get_current_clinician),
 ):
-    """Return schedules belonging to an assigned patient's plan."""
+    """Retrieve all schedules associated with a monitoring plan."""
 
-    with get_api_connection() as conn:
-        with conn.transaction():
-            with conn.cursor() as cur:
-                set_clinician_context(cur, clinician_id)
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found",
+        )
 
-                require_assigned_patient(
-                    cur,
-                    patient_id,
-                    clinician_id,
-                )
+    if not 1 <= plan_id <= 9223372036854775807:
+        raise HTTPException(
+            status_code=404,
+            detail="Monitoring plan not found",
+        )
 
-                # Verify that the monitoring plan belongs
-                # to the requested patient.
-                cur.execute(
-                    """
-                    SELECT plan_id
-                    FROM public.monitoring_plan
-                    WHERE plan_id = %s
-                      AND patient_id = %s
-                    """,
-                    (plan_id, patient_id),
-                )
+    schedules = fetch_monitoring_plan_schedules(
+        patient_id,
+        clinician_id,
+        plan_id,
+    )
 
-                if cur.fetchone() is None:
-                    raise HTTPException(
-                        status_code=404,
-                        detail="Monitoring plan not found",
-                    )
+    return schedules[offset:offset + limit]
 
-                cur.execute(
-                    """
-                    SELECT
-                        s.schedule_id,
-                        s.plan_id,
-                        p.patient_id,
-                        p.status AS plan_status,
-                        s.vital_type_id,
-                        vt.vital_name,
-                        vt.canonical_unit,
-                        s.frequency_type,
-                        s.scheduled_time,
-                        s.days_of_week,
-                        s.interval_minutes,
-                        s.grace_period_minutes,
-                        s.escalation_delay_minutes,
-                        s.expected_source,
-                        s.device_id,
-                        s.schedule_status
-                    FROM public.monitoring_schedule AS s
-                    JOIN public.monitoring_plan AS p
-                        ON p.plan_id = s.plan_id
-                    JOIN public.vital_type AS vt
-                        ON vt.vital_type_id = s.vital_type_id
-                    WHERE s.plan_id = %s
-                      AND p.patient_id = %s
-                    ORDER BY s.schedule_id
-                    LIMIT %s OFFSET %s
-                    """,
-                    (
-                        plan_id,
-                        patient_id,
-                        limit,
-                        offset,
-                    ),
-                )
 
-                return cur.fetchall()
+@router.get("/patients/{patient_id}/monitoring-occurrences")
+def get_patient_monitoring_occurrences(
+    patient_id: int,
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    status: Literal[
+        "PENDING", "COMPLETED", "MISSED", "CANCELLED"
+    ] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2147483647),
+    clinician_id: int = Depends(get_current_clinician),
+):
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(404, "Patient not found")
+
+    return fetch_monitoring_occurrences(
+        patient_id,
+        from_date,
+        to_date,
+        vital_type_id,
+        status,
+        limit,
+        offset,
+        clinician_id=clinician_id,
+    )
+
+
+@router.get("/patients/{patient_id}/monitoring-adherence")
+def get_patient_monitoring_adherence(
+    patient_id: int,
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    vital_type_id: int | None = Query(default=None, ge=1, le=9),
+    clinician_id: int = Depends(get_current_clinician),
+):
+    if not 1 <= patient_id <= 9223372036854775807:
+        raise HTTPException(404, "Patient not found")
+
+    return fetch_monitoring_adherence(
+        patient_id,
+        from_date,
+        to_date,
+        vital_type_id,
+        clinician_id=clinician_id,
+    )

@@ -12,8 +12,15 @@ const displayUnit = (v) => v?.vital_type_id === 5 && v?.canonical_unit === 'C' ?
 const followupLabel = (type) => type === 'REMEASURE' ? 'REPEAT MEASUREMENT' : human(type).toUpperCase();
 function value(v) {
   if (!v) return '—';
-  if (v.systolic != null && v.diastolic != null) return `${v.systolic}/${v.diastolic} ${v.canonical_unit || 'mmHg'}`;
+
+  if (v.systolic != null && v.diastolic != null)
+    return `${v.systolic}/${v.diastolic} ${v.canonical_unit || 'mmHg'}`;
+
+  if (v.raw_value === 'HI' || v.raw_value === 'LO')
+    return v.raw_value;
+
   const n = v.numeric_value ?? v.total_steps ?? v.duration_minutes;
+
   return n == null ? '—' : `${n}${v.canonical_unit === '%' ? '%' : ` ${displayUnit(v)}`}`.trim();
 }
 const summaryVitals = [{id:3,label:'SpO₂'},{id:4,label:'Blood Glucose'},{id:5,label:'Temperature'}];

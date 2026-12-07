@@ -9,6 +9,7 @@
 \ir indexes/02_clinical_indexes.sql
 \ir indexes/03_vital_reading_indexes.sql
 \ir indexes/04_device_history_indexes.sql
+\ir indexes/05_monitoring_indexes.sql
 
 \ir constraints/01_core_integrity.sql
 \ir constraints/02_vital_reading_integrity.sql
@@ -20,3 +21,4 @@
 \ir security/04_vital_roles_rls.sql
 \ir security/05_profile_email_guards.sql
 \ir security/06_clinician_profile_permissions.sql
+\ir security/07_monitoring_permissions.sql

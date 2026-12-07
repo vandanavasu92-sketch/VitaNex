@@ -23,10 +23,11 @@ import VitalEntry from './patient/VitalEntry.jsx';
 import VitalHistory from './patient/VitalHistory.jsx';
 import MonitoringSchedule from './patient/MonitoringSchedule.jsx';
 import PatientDevices from './patient/PatientDevices.jsx';
+import Wellness from './patient/Wellness.jsx';
 import './patient/patient.css';
 import LoginPage from './auth/LoginPage.jsx';
 
-const patientRoutes = {Home:'/patient/dashboard', 'My Profile':'/patient/profile', Notifications:'/patient/notifications', 'Add Reading':'/patient/vitals/new', History:'/patient/vitals/history', 'My Plan':'/patient/monitoring-plan', Devices:'/patient/devices', 'My Follow-ups':'/patient/follow-ups'};
+const patientRoutes = {Home:'/patient/dashboard', 'My Profile':'/patient/profile', Notifications:'/patient/notifications', 'Add Reading':'/patient/vitals/new', History:'/patient/vitals/history', 'My Plan':'/patient/monitoring-plan', Devices:'/patient/devices', 'Wellness':'/patient/wellness', 'My Follow-ups':'/patient/follow-ups'};
 const landing = role => role === 'PATIENT' ? patientRoutes.Home : '/clinician';
 
 export default function App() {
@@ -223,7 +224,7 @@ function PatientPortal({token, page, onSignOut}) {
   return <div className="pd pd-patient-portal">
     <PatientHeader patient={patient} page={page} onNavigate={navigate}/>
     {notice && <div className="pd-content pd-portal-notice"><div className="pd-notice" role="status">{notice} <button onClick={()=>setNotice('')}>Dismiss</button></div></div>}
-    {page === 'Home' ? <PatientDashboard token={token} onNavigate={navigate} onPatientLoaded={setPatient}/> : page === 'My Profile' ? <PatientProfile token={token} onPatientLoaded={setPatient}/> : page === 'Notifications' ? <PatientNotifications token={token}/> : page === 'Add Reading' ? <VitalEntry token={token} onViewHistory={()=>navigate('History')}/> : page === 'History' ? <VitalHistory token={token}/> : page === 'My Plan' ? <MonitoringSchedule token={token}/> : page === 'My Follow-ups' ? <PatientClinical token={token} onAddReading={()=>navigate('Add Reading')}/> : <PatientDevices token={token}/>}
+    {page === 'Home' ? <PatientDashboard token={token} onNavigate={navigate} onPatientLoaded={setPatient}/> : page === 'My Profile' ? <PatientProfile token={token} onPatientLoaded={setPatient}/> : page === 'Notifications' ? <PatientNotifications token={token}/> : page === 'Add Reading' ? <VitalEntry token={token} onViewHistory={()=>navigate('History')}/> : page === 'History' ? <VitalHistory token={token}/> : page === 'My Plan' ? <MonitoringSchedule token={token}/> : page === 'My Follow-ups' ? <PatientClinical token={token} onAddReading={()=>navigate('Add Reading')}/> : page === 'Wellness' ? <Wellness token={token}/> : <PatientDevices token={token}/>}
     <footer className="pd-portal-footer">VitaNex · Demonstration only · Not for emergencies. Seek immediate medical help for severe symptoms.</footer>
   </div>;
 }

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.auth.security import get_current_patient, get_current_clinician
 from backend.db.connection import get_api_connection
+from backend.services.monitoring_adherence import calculate_monitoring_adherence
 
 router = APIRouter()
 
@@ -80,11 +81,11 @@ def get_patient_dashboard(
         # Keep the previously tested seven-vital response contract, including nulls.
         latest = _all(cur, """WITH latest_readings AS (
             SELECT DISTINCT ON (vr.vital_type_id) vr.reading_id,vr.vital_type_id,
-                vr.numeric_value,vr.recorded_at,vr.source,vr.quality_status
+                vr.numeric_value,vr.raw_value,vr.recorded_at,vr.source,vr.quality_status
             FROM public.vital_reading vr WHERE vr.patient_id=%s
             ORDER BY vr.vital_type_id,vr.recorded_at DESC,vr.reading_id DESC)
             SELECT vt.vital_type_id,vt.vital_name,vt.canonical_unit,lr.reading_id,
-                lr.numeric_value,bp.systolic,bp.diastolic,lr.recorded_at,lr.source,lr.quality_status
+                lr.numeric_value,lr.raw_value,bp.systolic,bp.diastolic,lr.recorded_at,lr.source,lr.quality_status
             FROM public.vital_type vt LEFT JOIN latest_readings lr USING(vital_type_id)
             LEFT JOIN public.blood_pressure_detail bp ON bp.reading_id=lr.reading_id
             WHERE vt.category='CLINICAL' ORDER BY vt.vital_type_id""", (patient_id,))
@@ -118,17 +119,9 @@ def get_patient_dashboard(
                 ORDER BY o.due_at,o.occurrence_id LIMIT 1""", (patient_id, plan['plan_id']))
 
         # Historical adherence is independent of the current stored plan status.
-        counts = _one(cur, """SELECT count(o.occurrence_id) FILTER (WHERE o.status='COMPLETED') AS completed,
-            count(o.occurrence_id) FILTER (WHERE o.status='MISSED') AS missed,
-            count(o.occurrence_id) FILTER (WHERE o.status='PENDING') AS pending_due
-            FROM public.scheduled_reading_occurrence o
-            JOIN public.monitoring_schedule s USING(schedule_id)
-            JOIN public.monitoring_plan p USING(plan_id)
-            WHERE p.patient_id=%s AND o.due_at>=%s::date
-              AND o.due_at<(%s::date+1) AND o.due_at<=CURRENT_TIMESTAMP""", (patient_id, start, end))
-        evaluated = counts['completed'] + counts['missed']
-        adherence = {'from_date': start, 'to_date': end, **counts, 'evaluated': evaluated,
-                     'percentage': round(100*counts['completed']/evaluated, 2) if evaluated else None}
+        adherence = calculate_monitoring_adherence(
+            cur, start, end, patient_id=patient_id
+        )
 
         devices = _all(cur, """SELECT device_id,device_type,device_name,current_status,
             battery_level,last_sync_at,sync_timeout_minutes FROM public.device
@@ -144,7 +137,7 @@ def get_patient_dashboard(
             count(*) FILTER (WHERE due_at<CURRENT_TIMESTAMP) AS overdue_count
             FROM public.follow_up WHERE patient_id=%s AND status='OPEN'""", (patient_id,))
         recent = _all(cur, """SELECT vr.reading_id,vr.vital_type_id,vt.vital_name,vt.canonical_unit,
-            vr.numeric_value,bp.systolic,bp.diastolic,vr.recorded_at,vr.source,vr.quality_status,
+            vr.numeric_value,vr.raw_value,bp.systolic,bp.diastolic,vr.recorded_at,vr.source,vr.quality_status,
             sa.total_steps,ss.duration_minutes
             FROM public.vital_reading vr JOIN public.vital_type vt USING(vital_type_id)
             LEFT JOIN public.blood_pressure_detail bp USING(reading_id)
@@ -267,18 +260,9 @@ def get_clinician_dashboard(
             JOIN public.alert_rule r ON r.rule_id=COALESCE(e.rule_id,a.primary_rule_id)
             WHERE p.clinician_id=%s AND a.status<>'RESOLVED'
             ORDER BY {_ALERT_ORDER} LIMIT %s""", (clinician_id,limit))
-        counts=_one(cur,"""SELECT count(o.occurrence_id) FILTER (WHERE o.status='COMPLETED') AS completed,
-            count(o.occurrence_id) FILTER (WHERE o.status='MISSED') AS missed,
-            count(o.occurrence_id) FILTER (WHERE o.status='PENDING') AS pending_due
-            FROM public.scheduled_reading_occurrence o
-            JOIN public.monitoring_schedule s USING(schedule_id)
-            JOIN public.monitoring_plan m USING(plan_id)
-            JOIN public.patient p ON p.patient_id=m.patient_id
-            WHERE p.clinician_id=%s AND o.due_at>=%s::date
-              AND o.due_at<(%s::date+1) AND o.due_at<=CURRENT_TIMESTAMP""",(clinician_id,start,end))
-        evaluated=counts['completed']+counts['missed']
-        adherence={'from_date':start,'to_date':end,**counts,'evaluated':evaluated,
-                   'percentage':round(100*counts['completed']/evaluated,2) if evaluated else None}
+        adherence = calculate_monitoring_adherence(
+            cur, start, end, clinician_id=clinician_id
+        )
         return {'clinician':clinician,'summary':summary,'priority_attention':priority,
                 'todays_actions':actions,'monitoring_trends':{
                     'spo2':_trend(cur,clinician_id,3,timedelta(hours=6)),

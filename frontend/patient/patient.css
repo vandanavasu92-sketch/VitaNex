@@ -1195,3 +1195,325 @@
 @media(max-width:1120px){.pd-patient-portal>.pd-topbar{grid-template-columns:1fr auto;min-height:0}.pd-patient-portal .pd-nav{grid-column:1/-1;grid-row:2}}
 @media(max-width:760px){.pd-patient-portal>.pd-topbar{padding:10px 14px}.pd-patient-portal .pd-nav button{font-size:14px;padding:7px 8px}.pd-patient-portal>.pd-content:not(.pd-portal-notice),.pd-patient-portal>.vp-page,.pd-patient-portal>.clinical-workspace{padding:20px 14px}.pd-patient-portal .pd-card,.pd-patient-portal .vp-panel,.pd-patient-portal .clinical-panel,.vn-clinician-shell .clinical-panel{padding:16px}.pd-patient-portal .pd-page-heading h1,.pd-patient-portal .vp-page h1,.pd-patient-portal .clinical-header h1{font-size:27px}.pd-patient-portal .pd-banner{padding:20px}.pd-patient-portal .pd-banner h1{font-size:26px}.pd-patient-portal .pd-chart{height:240px}.pd-portal-footer{padding:12px 14px 20px}.vn-clinician-shell>.clinical-workspace{padding:18px 14px}}
 @media(max-width:480px){.pd-patient-portal .pd-chart-header select{min-width:0;width:100%}.pd-patient-portal .pd-logo{width:38px;height:38px}.pd-patient-portal .pd-brand-text strong{font-size:23px}.pd-patient-portal .pd-nav button{font-size:13px}}
+
+
+/* Wellness page */
+
+.wellness-grid {
+  align-items: stretch;
+}
+
+.pd .wellness-grid > .wellness-summary-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 210px;
+  margin: 0;
+  padding: 22px 24px;
+  background: #fff;
+  border: 1px solid #d8e2df;
+  border-radius: 15px;
+  color: #142e30;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.pd .wellness-grid > .wellness-summary-card:hover {
+  background: #f8fbfa;
+  border-color: #438b85;
+  box-shadow: 0 5px 18px rgba(22, 48, 44, .07);
+}
+
+.pd .wellness-grid > .wellness-summary-card.wellness-selected {
+  background: #f5faf8;
+  border-color: #438b85;
+  box-shadow: 0 0 0 1px #438b85;
+}
+
+.wellness-summary-card:focus-visible,
+.wellness-close:focus-visible {
+  outline: 2px solid #087e78;
+  outline-offset: 3px;
+}
+
+.wellness-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.wellness-card-heading svg {
+  flex-shrink: 0;
+  color: #1f5f5b;
+}
+
+.wellness-summary-card .pd-stat {
+  margin-top: 6px;
+}
+
+.wellness-card-description {
+  color: #526b6e;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.wellness-page .wellness-muted {
+  color: #526b6e;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.wellness-card-action {
+  margin-top: auto;
+  padding-top: 10px;
+  color: #1f5f5b;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Expanded measurement details */
+
+.wellness-details {
+  width: 100%;
+  min-width: 0;
+  margin-top: 20px;
+}
+
+.wellness-details-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.pd .wellness-details-heading h2 {
+  margin: 0;
+}
+
+.pd .wellness-details-heading .wellness-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 7px;
+  border: 1px solid #d8e2df;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f5f5b;
+  cursor: pointer;
+}
+
+.pd .wellness-details-heading .wellness-close:hover {
+  background: #dfede9;
+}
+
+.wellness-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.wellness-weekly-average,
+.wellness-baseline {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e0e7e3;
+  border-radius: 10px;
+  background: #f8faf9;
+}
+
+.wellness-average {
+  display: block;
+  color: #142e30;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.wellness-section {
+  width: 100%;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #d8e2df;
+}
+
+.wellness-section h3 {
+  margin: 0 0 12px;
+}
+
+.pd-patient-portal .wellness-details .pd-chart {
+  height: 300px;
+}
+
+/* Weekly measurement summaries */
+
+.wellness-week {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.wellness-day {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #edf1ef;
+  font-size: 15px;
+}
+
+.wellness-day:last-child {
+  border-bottom: 0;
+}
+
+.wellness-day > span:last-child {
+  text-align: right;
+}
+
+.wellness-partial {
+  color: #526b6e;
+  font-size: 13px;
+}
+
+.wellness-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  padding: 20px;
+  background: #f5f7f4;
+  border: 1px solid #e0e7e3;
+  border-radius: 10px;
+  color: #526b6e;
+  text-align: center;
+}
+
+/* Sleep session details */
+
+.wellness-sessions {
+  margin: 12px 0;
+}
+
+.wellness-sessions details {
+  margin-bottom: 8px;
+  border: 1px solid #d8e2df;
+  border-radius: 9px;
+  background: #f8faf9;
+}
+
+.wellness-sessions summary {
+  padding: 12px 14px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #1f5f5b;
+}
+
+.wellness-sessions summary:focus-visible {
+  outline: 2px solid #087e78;
+  outline-offset: 2px;
+  border-radius: 9px;
+}
+
+.wellness-session {
+  padding: 12px 14px;
+  border-top: 1px solid #d8e2df;
+}
+
+.wellness-session strong {
+  color: #142e30;
+}
+
+.wellness-page > .wellness-muted {
+  margin-top: 18px;
+}
+
+/* Responsive Wellness layout */
+
+@media (max-width: 760px) {
+  .pd .wellness-grid > .wellness-summary-card {
+    min-height: 0;
+    padding: 18px;
+  }
+
+  .wellness-detail-summary {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .wellness-section {
+    margin-top: 18px;
+    padding-top: 15px;
+  }
+
+  .wellness-average {
+    font-size: 20px;
+  }
+
+  .pd-patient-portal .wellness-details .pd-chart {
+    height: 240px;
+  }
+}
+
+@media (max-width: 480px) {
+  .wellness-card-heading {
+    font-size: 18px;
+  }
+
+  .wellness-day {
+    font-size: 14px;
+    gap: 8px;
+  }
+
+  .wellness-page .wellness-muted {
+    font-size: 13px;
+  }
+
+  .wellness-weekly-average,
+  .wellness-baseline {
+    padding: 12px;
+  }
+
+  .wellness-sessions summary,
+  .wellness-session {
+    padding: 10px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd .wellness-grid > .wellness-summary-card {
+    transition: none;
+  }
+}
+
+.pd .wellness-details-heading .wellness-close {
+  padding: 7px;
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.wellness-close svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  flex-shrink: 0;
+  stroke: #1f5f5b;
+  stroke-width: 2;
+}
