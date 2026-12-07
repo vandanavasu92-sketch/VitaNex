@@ -1,0 +1,93 @@
+.mp-page { display:grid; gap:16px; color:#172b2b; }
+.mp-panel { display:grid; gap:14px; padding:22px; background:#fff; border:1px solid #dbe5e4; border-radius:14px; min-width:0; }
+.mp-panel h2 { margin:0; font-size:1.2rem; color:#134e4a; }
+.mp-panel p { margin:4px 0; color:#526565; }
+.mp-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.mp-panel label { display:grid; gap:6px; font-size:.88rem; font-weight:600; }
+.mp-panel select,.mp-panel button { background:#fff; color:#115e59; border:1px solid #b8d6d2; border-radius:8px; padding:9px 12px; font:inherit; }
+.mp-panel select { width:100%; color:#172b2b; }
+.mp-panel button { cursor:pointer; justify-self:start; }
+.mp-panel button:hover:not(:disabled) { background:#f0fdfa; }
+.mp-panel button:disabled { opacity:.45; cursor:not-allowed; }
+.mp-panel button:focus-visible,.mp-panel select:focus-visible { outline:2px solid #0d9488; outline-offset:2px; }
+.mp-panel a { color:#115e59; }
+.mp-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+.mp-table-wrap { overflow-x:auto; }
+.mp-panel table { width:100%; border-collapse:collapse; font-size:.88rem; min-width:720px; }
+.mp-panel th,.mp-panel td { text-align:left; padding:12px; border-bottom:1px solid #dbe5e4; }
+.mp-panel th { background:#f0fdfa; color:#134e4a; }
+.mp-details { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:0; padding:12px; background:#f8fdfc; }
+.mp-details dt { color:#526565; font-size:.8rem; }
+.mp-details dd { margin:4px 0 0; overflow-wrap:anywhere; }
+.mp-panel [role=alert] { color:#991b1b; }
+@media(max-width:600px){.mp-panel{padding:14px;}}
+
+.mp-rule-form {display:grid;gap:12px;border:1px solid #b8d6d2;border-radius:10px;padding:16px;}
+.mp-rule-form h3 {margin:0;color:#134e4a;}
+.mp-rule-form fieldset {border:0;padding:0;margin:0;min-width:0;}
+.mp-rule-form input[type=number] {width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid #b8d6d2;border-radius:8px;background:white;color:#172b2b;font:inherit;}
+.mp-rule-form .mp-check {display:flex;align-items:center;gap:8px;margin-top:12px;}
+.mp-panel td button+button {margin:4px;}
+
+/* Clinical UI refinement */
+.mp-page {
+  gap: 16px;
+  min-width: 0;
+}
+
+.mp-panel {
+  padding: 18px;
+  gap: 14px;
+  border-radius: 12px;
+}
+
+.mp-panel h2 {
+  font-size: 20px;
+}
+
+.mp-panel p {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.mp-panel button,
+.mp-panel select,
+.mp-rule-form input[type=number] {
+  box-sizing: border-box;
+  min-height: 38px;
+  font-size: 13px;
+}
+
+.mp-panel button {
+  font-weight: 600;
+}
+
+.mp-panel th,
+.mp-panel td {
+  padding: 10px 12px;
+  vertical-align: middle;
+}
+
+.mp-filters {
+  align-items: end;
+  grid-template-columns:
+    repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+
+.mp-table-wrap {
+  max-width: 100%;
+}
+
+.mp-rule-form {
+  padding: 14px;
+}
+
+.mp-rule-form h3 {
+  font-size: 16px;
+}
+
+@media (max-width: 600px) {
+  .mp-panel {
+    padding: 12px;
+  }
+}
