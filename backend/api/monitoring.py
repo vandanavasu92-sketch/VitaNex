@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from backend.auth.security import get_current_patient
 from backend.db.connection import get_api_connection
+from backend.services.monitoring_adherence import calculate_monitoring_adherence
 from backend.auth.access_context import set_patient_access_context
 from backend.api.vitals import validate_device
 
@@ -827,22 +828,27 @@ def fetch_monitoring_occurrences(
         from_date, to_date, allow_future=True
     )
 
-    conditions = [
-        "p.patient_id = %s",
+    schedule_conditions = ["p.patient_id = %s"]
+    schedule_params = [patient_id]
+
+    if vital_type_id is not None:
+        schedule_conditions.append("s.vital_type_id = %s")
+        schedule_params.append(vital_type_id)
+
+    occurrence_conditions = [
+        "o.schedule_id = a.schedule_id",
         "o.due_at >= %s::date",
         "o.due_at < (%s::date + 1)",
     ]
-    params = [patient_id, start, end]
 
-    if vital_type_id is not None:
-        conditions.append("s.vital_type_id = %s")
-        params.append(vital_type_id)
+    occurrence_params = [start, end]
 
     if status is not None:
-        conditions.append("o.status = %s")
-        params.append(status)
+        occurrence_conditions.append("o.status = %s")
+        occurrence_params.append(status)
 
-    where_clause = " AND ".join(conditions)
+    schedule_where = " AND ".join(schedule_conditions)
+    occurrence_where = " AND ".join(occurrence_conditions)
 
     with get_api_connection() as conn:
         with conn.transaction():
@@ -855,28 +861,55 @@ def fetch_monitoring_occurrences(
 
                 cur.execute(
                     f"""
+                    WITH authorized_schedules AS MATERIALIZED (
+                        SELECT
+                            s.schedule_id,
+                            s.plan_id,
+                            s.vital_type_id
+                        FROM public.monitoring_plan p
+                        JOIN public.monitoring_schedule s
+                            USING (plan_id)
+                        WHERE {schedule_where}
+                    )
                     SELECT
                         o.occurrence_id,
                         o.schedule_id,
-                        s.plan_id,
-                        s.vital_type_id,
+                        a.plan_id,
+                        a.vital_type_id,
                         vt.vital_name,
                         vt.canonical_unit,
                         o.due_at,
                         o.grace_deadline_at,
                         o.status
-                    FROM public.scheduled_reading_occurrence o
-                    JOIN public.monitoring_schedule s
-                        USING (schedule_id)
-                    JOIN public.monitoring_plan p
-                        USING (plan_id)
+                    FROM authorized_schedules a
                     JOIN public.vital_type vt
                         USING (vital_type_id)
-                    WHERE {where_clause}
-                    ORDER BY o.due_at DESC, o.occurrence_id DESC
+                    CROSS JOIN LATERAL (
+                        SELECT
+                            o.occurrence_id,
+                            o.schedule_id,
+                            o.due_at,
+                            o.grace_deadline_at,
+                            o.status
+                        FROM public.scheduled_reading_occurrence o
+                        WHERE {occurrence_where}
+                        ORDER BY
+                            o.due_at DESC,
+                            o.occurrence_id DESC
+                        LIMIT %s
+                    ) o
+                    ORDER BY
+                        o.due_at DESC,
+                        o.occurrence_id DESC
                     LIMIT %s OFFSET %s
                     """,
-                    (*params, limit, offset),
+                    (
+                        *schedule_params,
+                        *occurrence_params,
+                        limit + offset,
+                        limit,
+                        offset,
+                    ),
                 )
 
                 return cur.fetchall()
@@ -894,67 +927,21 @@ def fetch_monitoring_adherence(
 
     start, end = monitoring_date_window(from_date, to_date)
 
-    conditions = [
-        "p.patient_id = %s",
-        "o.due_at >= %s::date",
-        "o.due_at < (%s::date + 1)",
-        "o.due_at <= CURRENT_TIMESTAMP",
-        "o.status <> 'CANCELLED'",
-    ]
-
-    params = [patient_id, start, end]
-
-    if vital_type_id is not None:
-        conditions.append("s.vital_type_id = %s")
-        params.append(vital_type_id)
-
-    where_clause = " AND ".join(conditions)
-
     with get_api_connection() as conn:
         with conn.transaction():
             with conn.cursor() as cur:
                 set_patient_access_context(
                     cur, patient_id, clinician_id
                 )
-
                 cur.execute("SET LOCAL TIME ZONE 'UTC'")
 
-                cur.execute(
-                    f"""
-                    SELECT
-                        count(*) FILTER (
-                            WHERE o.status = 'COMPLETED'
-                        ) AS completed,
-                        count(*) FILTER (
-                            WHERE o.status = 'MISSED'
-                        ) AS missed,
-                        count(*) FILTER (
-                            WHERE o.status = 'PENDING'
-                        ) AS pending_due
-                    FROM public.scheduled_reading_occurrence o
-                    JOIN public.monitoring_schedule s
-                        USING (schedule_id)
-                    JOIN public.monitoring_plan p
-                        USING (plan_id)
-                    WHERE {where_clause}
-                    """,
-                    tuple(params),
+                return calculate_monitoring_adherence(
+                    cur,
+                    start,
+                    end,
+                    patient_id=patient_id,
+                    vital_type_id=vital_type_id,
                 )
-
-                counts = cur.fetchone()
-
-    evaluated = counts["completed"] + counts["missed"]
-
-    return {
-        "from_date": start,
-        "to_date": end,
-        **counts,
-        "evaluated": evaluated,
-        "percentage": (
-            round(100 * counts["completed"] / evaluated, 2)
-            if evaluated else None
-        ),
-    }
 
 
 @router.get("/monitoring-occurrences")

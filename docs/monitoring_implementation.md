@@ -440,8 +440,12 @@ for the existing dataset and query performance documentation.
 - External notification delivery and clinical production
   deployment are outside the current project scope.
 - Full-scale concurrent worker throughput has not been benchmarked.
-- The updated schema has been installed from scratch, but a new
-  full-scale synthetic load on that exact schema remains unverified.
+- The updated schema was installed from scratch and successfully
+  loaded with the complete synthetic dataset on December 7, 2026.
+  All synthetic count and relationship checks passed across
+  22 application tables and 3,652,304 records. The combined SQL
+  loading duration was 51.729 seconds, with a final database size
+  of 636 MB. See data_loading_metrics.md for detailed results.
 - Clinician frontend integration and final team-wide verification
   are separate from the completed backend verification.
 
@@ -527,3 +531,112 @@ notification dispatch.
 
 See clinical_runbook.md for existing worker configuration
 and execution instructions.
+
+---
+
+## 14. Full-Scale Monitoring Performance Optimization
+
+**Verification date:** December 7, 2026
+
+Subsequent full-scale testing identified performance
+bottlenecks in adherence calculations and scheduled
+occurrence retrieval under row-level security.
+
+The performance observations in Section 9 are retained
+as historical measurements. The following results describe
+the subsequent optimized implementation.
+
+### 14.1 Shared Adherence Calculation
+
+The shared adherence service is implemented in:
+
+    backend/services/monitoring_adherence.py
+
+Patient and clinician dashboard and adherence endpoints
+reuse this implementation.
+
+The query first identifies authorized monitoring schedules
+and then calculates occurrence-level aggregates using
+correlated LATERAL queries.
+
+Cancelled occurrences are excluded, allowing the existing
+partial unique occurrence index to be reused.
+
+The adherence calculation, reporting-window semantics,
+pending-due counts and null-percentage behavior remain
+unchanged.
+
+### 14.2 Optimized Occurrence Retrieval
+
+The occurrence-listing implementation is located in:
+
+    backend/api/monitoring.py
+
+Authorized schedules are identified before retrieving
+occurrence records.
+
+A correlated LATERAL query retrieves date- and status-filtered
+occurrences for each schedule.
+
+The per-schedule limit is the requested limit plus offset.
+
+The final global result is ordered by due_at descending
+and occurrence_id descending before applying pagination.
+
+The additional non-partial composite index is defined in:
+
+    database/indexes/05_monitoring_indexes.sql
+
+It is included in the standard database setup.
+
+The index supports complete monitoring history, including
+cancelled occurrences, while the existing partial unique
+index remains responsible for non-cancelled slot uniqueness.
+
+### 14.3 Final Performance Measurements
+
+| API request | Before | After |
+|---|---:|---:|
+| Patient dashboard | 53.911 s | 63.85 ms |
+| Patient occurrences - current | 54.058 s | 57.18 ms |
+| Patient occurrences - historical | 52.817 s | 22.91 ms |
+| Clinician occurrences - current | 46.825 s | 41.61 ms |
+| Clinician occurrences - historical | 52.196 s | 22.46 ms |
+
+The optimized clinician dashboard completed in approximately
+1.17 seconds across 50 assigned patients.
+
+The additional index increased the measured database size
+from 636 MB to 684 MB.
+
+### 14.4 Verification
+
+- All 149 backend regression tests passed.
+- Ten dashboard/adherence API requests passed.
+- Twenty-three occurrence API requests passed.
+- Independent historical adherence counts matched API results.
+- Patient and assigned-clinician results matched.
+- Pagination preserved ordering without duplicate records.
+- Vital-type and status filtering returned expected results.
+- Unassigned, unauthenticated and cross-role access was blocked.
+- Existing RLS policies were retained.
+- Patient dashboard rendering was visually verified.
+
+### 14.5 Remaining Limitations
+
+These results represent local sequential measurements.
+
+Nonempty pending and cancelled occurrence retrieval after
+optimization has not been verified on the full-scale dataset.
+
+Concurrent workloads, cloud deployment latency, large-offset
+pagination, active-plan next-occurrence query performance
+and index write overhead require additional benchmarking.
+
+A fresh full-scale data load including the new index has
+not been timed again.
+
+See [Query Performance Notes](query_performance_notes.md)
+for the complete performance investigation and
+[Data Loading and Storage Metrics](data_loading_metrics.md)
+for updated storage measurements.

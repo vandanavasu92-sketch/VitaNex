@@ -127,7 +127,10 @@ class MonitoringOccurrenceAccessTests(unittest.TestCase):
         self.assertIn("o.status = %s", sql)
         self.assertIn("s.vital_type_id = %s", sql)
         self.assertIn("LIMIT %s OFFSET %s", sql)
-        self.assertEqual(params[3:], (3, "MISSED", 10, 20))
+        self.assertEqual(params[:2], (1, 3))
+        self.assertEqual(params[4:], ("MISSED", 30, 10, 20))
+        self.assertIn("CROSS JOIN LATERAL", sql)
+        self.assertIn("AS MATERIALIZED", sql)
 
     def test_assigned_clinician_occurrences(self):
         self.cursor.fetchone.return_value = {"patient_id": 1}
