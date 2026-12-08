@@ -13,6 +13,7 @@ from typing import Literal
 
 
 from backend.db.connection import get_api_connection
+from backend.auth.rate_limit import check_auth_limit
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 password_hasher = PasswordHash.recommended()
@@ -24,7 +25,8 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/login")
-def login(credentials: LoginRequest):
+def login(credentials: LoginRequest, request: Request):
+    check_auth_limit(request, "login")
     with get_api_connection() as conn:
         with conn.transaction():
             with conn.cursor() as cursor:
@@ -124,7 +126,8 @@ class PatientRegistrationRequest(BaseModel):
 
 
 @router.post("/register/patient", status_code=201)
-def register_patient(data: PatientRegistrationRequest):
+def register_patient(data: PatientRegistrationRequest, request: Request):
+    check_auth_limit(request, "registration")
 
     # 1. Validate patient name
     first_name = data.first_name.strip()
