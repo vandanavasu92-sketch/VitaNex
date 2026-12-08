@@ -219,3 +219,62 @@ The default run creates three separate `vitanex_ui_test_<12 hex>` database clone
 - [ ] Integrate and validate remaining Wellness and clinical UI functionality in subsequent work.
 
 **Evidence basis:** December 5, 2026 local final integration terminal output, preceding targeted regression output, corrected `auth-modals.spec.mjs` and `run_auth_ui.py`, and disposable backend coordinator. The final upload begins partway through the enabled UI run; stage exit summaries and browser totals are present. No Git commit hash or remote push has been verified for this baseline yet.
+
+## Final browser regression verification — December 7, 2026
+
+The integrated patient and clinician application was verified
+using the Playwright browser regression suite.
+
+| Configuration | Initial passes | Initial failures | Intentional skips |
+|---|---:|---:|---:|
+| Password reset enabled | 54 | 3 | 2 |
+| Password reset disabled | 49 | 2 | 8 |
+| Total | 103 | 5 | 10 |
+
+All five initial failures were resolved through targeted reruns
+after correcting outdated heading assertions.
+
+The corrected assertions reference the integrated application
+headings Clinical Overview and My Follow-ups.
+
+Final recorded outcome: 108 successful browser test cases,
+zero unresolved failures and ten intentional configuration-based
+skips across the full and targeted executions.
+
+No application functionality was changed to resolve these
+assertion failures. A complete browser rerun after the corrections
+was not performed.
+
+### Environment and test isolation
+
+The verification used:
+
+- Native ARM64 Node.js 20.20.2 on macOS.
+- npm 10.8.2.
+- Playwright 1.65.2 with Chromium.
+- PostgreSQL 14 local integration environment.
+- A populated synthetic source database.
+- Disposable database clones for browser test execution.
+
+Native Node.js resolved the architecture mismatch between
+the earlier Intel Node.js process and ARM64 Python dependencies.
+
+The browser runner accepts the approved populated synthetic
+validation database as a cloning source. Tests execute against
+disposable clones rather than modifying the source database.
+
+The production build and disposable database cleanup completed
+successfully.
+
+### Functional coverage
+
+The integrated regression covers authentication, registration,
+session handling, role-based navigation, patient profiles,
+clinical workflows, monitoring, vital readings, devices,
+notifications and patient-facing application features.
+
+Wellness calculation logic was additionally verified through
+11 dedicated frontend tests.
+
+Final cloud-hosted browser verification remains a separate
+deployment activity.
