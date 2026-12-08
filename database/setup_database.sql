@@ -10,6 +10,7 @@
 \ir indexes/03_vital_reading_indexes.sql
 \ir indexes/04_device_history_indexes.sql
 \ir indexes/05_monitoring_indexes.sql
+\ir indexes/06_phase7_indexes.sql
 
 \ir constraints/01_core_integrity.sql
 \ir constraints/02_vital_reading_integrity.sql
@@ -24,3 +25,4 @@
 \ir security/07_monitoring_permissions.sql
 
 \ir security/08_function_security.sql
+\ir security/09_occurrence_rls_optimization.sql

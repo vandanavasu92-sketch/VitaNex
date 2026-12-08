@@ -1,0 +1,68 @@
+{
+  "cases": [
+    {
+      "name": "own patient",
+      "role": "vitanex_patient",
+      "table": "patient",
+      "context_sql": "SET LOCAL app.patient_id = '1'; SET LOCAL app.clinician_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT patient_id FROM public.patient WHERE patient_id = 1",
+      "expected_rows": 1
+    },
+    {
+      "name": "foreign patient",
+      "role": "vitanex_patient",
+      "table": "patient",
+      "context_sql": "SET LOCAL app.patient_id = '1'; SET LOCAL app.clinician_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT patient_id FROM public.patient WHERE patient_id = 2",
+      "expected_rows": 0
+    },
+    {
+      "name": "assigned patient",
+      "role": "vitanex_clinician",
+      "table": "patient",
+      "context_sql": "SET LOCAL app.clinician_id = '1'; SET LOCAL app.patient_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT patient_id FROM public.patient WHERE patient_id = 1",
+      "expected_rows": 1
+    },
+    {
+      "name": "unassigned patient",
+      "role": "vitanex_clinician",
+      "table": "patient",
+      "context_sql": "SET LOCAL app.clinician_id = '1'; SET LOCAL app.patient_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT patient_id FROM public.patient WHERE patient_id = 2",
+      "expected_rows": 0
+    },
+    {
+      "name": "own vital reading",
+      "role": "vitanex_patient",
+      "table": "vital_reading",
+      "context_sql": "SET LOCAL app.patient_id = '1'; SET LOCAL app.clinician_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT reading_id FROM public.vital_reading WHERE patient_id = 1 ORDER BY reading_id LIMIT 1",
+      "expected_rows": 1
+    },
+    {
+      "name": "foreign vital reading",
+      "role": "vitanex_patient",
+      "table": "vital_reading",
+      "context_sql": "SET LOCAL app.patient_id = '1'; SET LOCAL app.clinician_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT reading_id FROM public.vital_reading WHERE patient_id = 2 ORDER BY reading_id LIMIT 1",
+      "expected_rows": 0
+    },
+    {
+      "name": "assigned vital reading",
+      "role": "vitanex_clinician",
+      "table": "vital_reading",
+      "context_sql": "SET LOCAL app.clinician_id = '1'; SET LOCAL app.patient_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT reading_id FROM public.vital_reading WHERE patient_id = 1 ORDER BY reading_id LIMIT 1",
+      "expected_rows": 1
+    },
+    {
+      "name": "unassigned vital reading",
+      "role": "vitanex_clinician",
+      "table": "vital_reading",
+      "context_sql": "SET LOCAL app.clinician_id = '1'; SET LOCAL app.patient_id = ''; SET LOCAL TIME ZONE 'UTC'",
+      "query": "SELECT reading_id FROM public.vital_reading WHERE patient_id = 2 ORDER BY reading_id LIMIT 1",
+      "expected_rows": 0
+    }
+  ]
+}

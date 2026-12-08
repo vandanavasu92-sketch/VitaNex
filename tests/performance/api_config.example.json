@@ -1,0 +1,65 @@
+{
+  "base_url": "http://127.0.0.1:8011",
+  "cases": [
+    {
+      "name": "Patient dashboard",
+      "path": "/patients/me/dashboard",
+      "token_env": "VITANEX_PERF_PATIENT_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Vital history",
+      "path": "/patients/me/vitals?limit=50",
+      "token_env": "VITANEX_PERF_PATIENT_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Steps history",
+      "path": "/patients/me/vitals?vital_type_id=8&measurement_from=2026-09-01&measurement_to=2026-09-17",
+      "token_env": "VITANEX_PERF_PATIENT_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Monitoring occurrences",
+      "path": "/patients/me/monitoring-occurrences?from_date=2026-09-01&to_date=2026-09-16",
+      "token_env": "VITANEX_PERF_PATIENT_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Monitoring adherence",
+      "path": "/patients/me/monitoring-adherence?from_date=2026-09-01&to_date=2026-09-16",
+      "token_env": "VITANEX_PERF_PATIENT_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Devices",
+      "path": "/patients/me/devices",
+      "token_env": "VITANEX_PERF_PATIENT_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Patient inbox",
+      "path": "/my/notifications",
+      "token_env": "VITANEX_PERF_PATIENT_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Clinician dashboard",
+      "path": "/clinicians/me/dashboard",
+      "token_env": "VITANEX_PERF_CLINICIAN_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Clinician patients",
+      "path": "/clinicians/patients",
+      "token_env": "VITANEX_PERF_CLINICIAN_TOKEN",
+      "expected_status": 200
+    },
+    {
+      "name": "Clinician inbox",
+      "path": "/notifications",
+      "token_env": "VITANEX_PERF_CLINICIAN_TOKEN",
+      "expected_status": 200
+    }
+  ]
+}
