@@ -17,11 +17,13 @@ def wait(url, proc):
     raise RuntimeError('Server did not become ready: '+url)
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--headed',action='store_true'); mode=p.add_mutually_exclusive_group(); mode.add_argument('--reset-disabled',action='store_true'); mode.add_argument('--reset-enabled',action='store_true'); scope=p.add_mutually_exclusive_group(); scope.add_argument('--ui-only',action='store_true'); scope.add_argument('--backend-only',action='store_true'); p.add_argument('--grep',help='Playwright test title regular expression; requires --ui-only'); args=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--headed',action='store_true'); p.add_argument('--source-database',choices=('vitanex','vitanex_latest_test','vitanex_monitoring_validation'),default='vitanex',help='Local synthetic database to clone (default: vitanex)'); mode=p.add_mutually_exclusive_group(); mode.add_argument('--reset-disabled',action='store_true'); mode.add_argument('--reset-enabled',action='store_true'); scope=p.add_mutually_exclusive_group(); scope.add_argument('--ui-only',action='store_true'); scope.add_argument('--backend-only',action='store_true'); p.add_argument('--grep',help='Playwright test title regular expression; requires --ui-only'); args=p.parse_args()
     if args.grep and not args.ui_only: p.error('--grep requires --ui-only')
     load_dotenv(ROOT/'.env')
-    if os.getenv('DB_HOST') not in ('localhost','127.0.0.1','::1') or os.getenv('DB_NAME') not in ('vitanex', 'vitanex_monitoring_validation'):
-        raise SystemExit('Refusing: source must be an approved local synthetic database (vitanex or vitanex_monitoring_validation).')
+    if os.getenv('DB_HOST') not in ('localhost','127.0.0.1','::1'):
+        raise SystemExit('Refusing: source database must be on local PostgreSQL.')
+    if args.source_database not in ('vitanex','vitanex_latest_test','vitanex_monitoring_validation'):
+        raise SystemExit('Refusing: source must be an approved local synthetic database.')
     required=['DB_PORT','DB_API_USER','DB_API_PASSWORD','JWT_SECRET_KEY'] + ([] if args.ui_only else ['DB_WORKER_USER','DB_WORKER_PASSWORD'])
     missing=[k for k in required if not os.getenv(k)]
     if missing: raise SystemExit('Missing .env settings: '+', '.join(missing))
@@ -34,12 +36,12 @@ def main():
     modes=[True] if args.reset_disabled else [False] if args.reset_enabled else [False,True]
     results=[]
     if not args.ui_only:
-        results.append(('backend + data + workers', run_backend(settings,admin)))
+        results.append(('backend + data + workers', run_backend(settings,admin,args.source_database)))
     if args.backend_only: modes=[]
     for disabled in modes:
         label='reset-disabled' if disabled else 'reset-enabled'
         print('\n=== Integrated UI: '+label+' ===',flush=True)
-        code=run_mode(args,settings,admin,disabled)
+        code=run_mode(args,settings,admin,disabled,args.source_database)
         results.append((label,code))
     if not args.backend_only and not args.grep:
         with tempfile.TemporaryDirectory(prefix='vitanex-build-') as build:
@@ -48,14 +50,14 @@ def main():
     for label,code in results: print(f'{label}: {"PASS" if code==0 else "FAIL"} (exit {code})')
     return int(any(code!=0 for _,code in results))
 
-def run_backend(settings,admin):
+def run_backend(settings,admin,source_database):
     name='vitanex_ui_test_'+uuid.uuid4().hex[:12]
     env=dict(os.environ,DB_NAME=name,VITANEX_UI_DB=name,VITANEX_UI_ADMIN_PASSWORD=admin,VITANEX_LOCAL_EMAIL_CHANGE_DEMO='false',VITANEX_LOCAL_RESET_DEMO='true')
     files=('test_patient_api_auth.py','test_patient_device_access.py','test_patient_monitoring_access.py','test_vital_schemas.py','test_clinical_schemas.py')
     created=False; codes=[]
     with psycopg.connect(**settings) as conn:
         try:
-            conn.execute(sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(name), sql.Identifier(os.environ['DB_NAME']))); created=True
+            conn.execute(sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(name),sql.Identifier(source_database))); created=True
             print('Disposable backend database:',name,flush=True)
             for file in files:
                 print('=== '+file+' ===',flush=True)
@@ -67,13 +69,13 @@ def run_backend(settings,admin):
                 print('Removed disposable database:',name,flush=True)
     return int(any(codes))
 
-def run_mode(args,settings,admin,disabled):
+def run_mode(args,settings,admin,disabled,source_database):
     name='vitanex_ui_test_'+uuid.uuid4().hex[:12]
     env=dict(os.environ,DB_NAME=name,VITANEX_LOCAL_RESET_DEMO='false' if disabled else 'true',VITANEX_UI_ADMIN_PASSWORD=admin,VITANEX_UI_DB=name,VITANEX_UI_PYTHON=sys.executable,VITANEX_UI_HEADED='1' if args.headed else '0',VITANEX_UI_MODE='reset-disabled' if disabled else 'reset-enabled',VITANEX_LOCAL_EMAIL_CHANGE_DEMO='false')
     frontend=ROOT/'frontend'; procs=[]; created=False
     with psycopg.connect(**settings) as conn:
         try:
-            conn.execute(sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(name), sql.Identifier(os.environ['DB_NAME']))); created=True
+            conn.execute(sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(name),sql.Identifier(source_database))); created=True
             print('Disposable database:',name,flush=True)
             # Do not pass admin password to web servers.
             server_env={k:v for k,v in env.items() if k!='VITANEX_UI_ADMIN_PASSWORD'}

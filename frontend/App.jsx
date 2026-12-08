@@ -26,6 +26,7 @@ import PatientDevices from './patient/PatientDevices.jsx';
 import Wellness from './patient/Wellness.jsx';
 import './patient/patient.css';
 import LoginPage from './auth/LoginPage.jsx';
+import './responsive.css';
 
 const patientRoutes = {Home:'/patient/dashboard', 'My Profile':'/patient/profile', Notifications:'/patient/notifications', 'Add Reading':'/patient/vitals/new', History:'/patient/vitals/history', 'My Plan':'/patient/monitoring-plan', Devices:'/patient/devices', 'Wellness':'/patient/wellness', 'My Follow-ups':'/patient/follow-ups'};
 const landing = role => role === 'PATIENT' ? patientRoutes.Home : '/clinician';
