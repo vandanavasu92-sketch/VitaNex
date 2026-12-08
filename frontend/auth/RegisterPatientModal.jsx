@@ -197,6 +197,15 @@ export default function RegisterPatientModal({
         onSubmit={handleSubmit}
         aria-busy={loading}
       >
+        <div className="auth-modal-info">
+          <Info size={21} />
+          <span>
+            Please use fictional personal and medical information only.
+            Do not enter real patient or sensitive health information.
+            Use a unique demonstration password.
+          </span>
+        </div>
+
         <fieldset
           className="auth-modal-grid"
           disabled={loading}
@@ -210,10 +219,10 @@ export default function RegisterPatientModal({
             <input
               id="reg-first-name"
               name="first_name"
-              placeholder="Enter first name"
+              placeholder="John"
               value={form.first_name}
               onChange={handleChange}
-              autoComplete="given-name"
+              autoComplete="off"
               maxLength={80}
               required
             />
@@ -227,10 +236,10 @@ export default function RegisterPatientModal({
             <input
               id="reg-last-name"
               name="last_name"
-              placeholder="Enter last name"
+              placeholder="Doe"
               value={form.last_name}
               onChange={handleChange}
-              autoComplete="family-name"
+              autoComplete="off"
               maxLength={80}
               required
             />
@@ -248,7 +257,7 @@ export default function RegisterPatientModal({
               value={form.date_of_birth}
               onChange={handleChange}
               max={getToday()}
-              autoComplete="bday"
+              autoComplete="off"
               required
             />
           </div>
@@ -262,10 +271,10 @@ export default function RegisterPatientModal({
               id="reg-phone"
               type="tel"
               name="phone"
-              placeholder="Enter phone number"
+              placeholder="202-555-0142"
               value={form.phone}
               onChange={handleChange}
-              autoComplete="tel"
+              autoComplete="off"
             />
           </div>
 
@@ -278,10 +287,10 @@ export default function RegisterPatientModal({
               id="reg-email"
               type="email"
               name="email"
-              placeholder="Enter email address"
+              placeholder="john.doe@vitanex.example"
               value={form.email}
               onChange={handleChange}
-              autoComplete="email"
+              autoComplete="off"
               required
             />
           </div>
@@ -296,7 +305,7 @@ export default function RegisterPatientModal({
                 id="reg-password"
                 type={showPassword ? 'text' : 'password'}
                 name="password"
-                placeholder="Create password"
+                placeholder="Create demo password"
                 value={form.password}
                 onChange={handleChange}
                 autoComplete="new-password"
