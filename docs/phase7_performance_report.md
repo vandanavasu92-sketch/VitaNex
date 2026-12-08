@@ -1,6 +1,6 @@
 # VitaNex — Phase 7 performance and scalability report
 
-**Status:** local experimental evaluation and backend regression completed; four indexes integrated into setup source; R1 approval pending. Final team integration and deployment verification remain open.
+**Status:** Local evaluation, backend regression and targeted Neon SQL validation completed. Four indexes and R1 approved and integrated into main (PR 25); team reported application to the deployment database. Full hosted application verification is separate.
 
 ## 1. Objective and methodology
 Evaluate actual application SQL under patient, clinician and service roles on local synthetic PostgreSQL. Compare existing schema with candidate indexes and role-specific occurrence authorization. Seven measured runs per configuration; median execution time from EXPLAIN ANALYZE, with buffers and JSON plans retained locally. Results are not API latency or cloud capacity measurements. The query catalog uses fixed synthetic identities and date parameters; refresh it when application SQL changes.
@@ -27,7 +27,7 @@ R0 uses nested ownership and visibility helpers. R1 branches by active role and 
 | clinician / all | 3786.789 | 1365.674 | 1552.107 | 3278.451 |
 | clinician / vital 1 | 475.573 | 451.137 | 483.113 | 3153.918 |
 
-R1 was selected; R2 generally slower, R3 severely regressed patient queries. 336 measured executions, equivalent adherence results, 43,280 isolation probes passed (owned rows, representative foreign rows per schedule/status, missing/nonexistent/conflicting identities). Catalog unchanged after experimental rollback. R1 remains pending team approval.
+R1 was selected; R2 generally slower, R3 severely regressed patient queries. 336 measured executions, equivalent adherence results, 43,280 isolation probes passed (owned rows, representative foreign rows per schedule/status, missing/nonexistent/conflicting identities). Catalog unchanged after experimental rollback. R1 was subsequently approved and integrated.
 
 ## 4. Combined workload (23 queries)
 322 measured executions; all results equivalent, no empty baseline. Catalog unchanged after experiment. Table and index total increased from 738,508,800 to 739,524,608 bytes (+1,015,808 bytes).
@@ -99,7 +99,7 @@ Fresh SQL load: 188.88 seconds; 3652304 records.
 | 1500 | 333.48 | 334.13 | 679936 |
 | 3000 | 710.33 | 710.70 | 385024 |
 
-Limitations: scratch writes omit application triggers/FKs; concurrency includes client startup; zero-row notification cases are not populated retrieval; local storage is not a Neon capacity guarantee. The initial runner stopped before regression; the separate completion runner subsequently passed. R1 requires team approval.
+Limitations: scratch writes omit application triggers/FKs; concurrency includes client startup; zero-row notification cases are not populated retrieval; local storage is not a Neon capacity guarantee. The initial runner stopped before regression; the separate completion runner subsequently passed. R1 was subsequently approved.
 
 Fresh generation 82.83 s; schema creation 0.92 s; optimization installation 0.39 s; core load 182.67 s; clinical load 6.22 s. SQL data load 188.88 s. Smaller scale datasets were created by deleting from clones and vacuuming, not independent fresh loads. Preparation took 815.17 s and 596.21 s for 750 and 1,500 patients.
 
@@ -166,10 +166,43 @@ Scratch notification writes omit application triggers and foreign keys. Seven ru
 Concurrency measures PERF-01 through Docker/psql startup, not production API throughput. Throughput plateaued near 25 clients in this environment.
 
 ## 7. Correctness and security
-137/137 checks passed: 50 unit, 9 dataset audits, 62 schema/constraint/RLS, 7 Phase 4, 8 Phase 5, 1 notification security. The completion runner applied candidate SQL to an approved disposable template; the backend runner cloned it using CREATE DATABASE TEMPLATE. No separate catalog snapshot from inside the nested regression database was captured. The completion validation confirms clone removal and unchanged source key counts, not a full byte-for-byte source comparison. No frontend E2E or Neon validation in this run. Dependency deprecation warning and expired-plan HTTP 200 observation did not fail tests.
+137/137 checks passed: 50 unit, 9 dataset audits, 62 schema/constraint/RLS, 7 Phase 4, 8 Phase 5, 1 notification security. The completion runner applied candidate SQL to an approved disposable template; the backend runner cloned it using CREATE DATABASE TEMPLATE. No separate catalog snapshot from inside the nested regression database was captured. The completion validation confirms clone removal and unchanged source key counts, not a full byte-for-byte source comparison. No frontend E2E or Neon validation in this run; targeted Neon validation is reported separately below. Dependency deprecation warning and expired-plan HTTP 200 observation did not fail tests.
 
 ## 8. Sustainability and engineering lessons
 Full optimized local database: 745,218,851 bytes. Under a hypothetical decimal 1 GB limit this leaves 254,781,149 bytes, not a Neon capacity guarantee. Scheduled occurrences, vital readings and reading context dominate storage. Incremental worker processing, retention and archival policies, monitoring growth and scheduled maintenance are proposed next steps, not implemented claims. Failed approaches included indiscriminate indexing, set-based RLS variant R3, expensive clone/delete scale preparation and a regression database name rejected by the allowlist. The regression failure was repaired by using an approved disposable name without relaxing the allowlist.
 
 ## 9. Evidence and final integration
-Keep original raw CSV/JSON plans locally; preserve existing detailed member reports. Evidence: combined comparison and validation; RLS comparison/isolation/validation; remaining_20261208T071358573164Z; completion_20261208T075841Z. Revalidate affected queries after teammate changes, refresh query catalog, obtain R1 approval, verify final setup and deployed roles, and commit only after review. The reusable runner requires a current **unoptimized** local synthetic baseline; it does not reverse existing optimizations. Full scale is default; smaller scales remain optional and expensive.
+Keep original raw CSV/JSON plans locally; preserve existing detailed member reports. Evidence: combined comparison and validation; RLS comparison/isolation/validation; remaining_20261208T071358573164Z; completion_20261208T075841Z. Revalidate affected queries after teammate changes, refresh query catalog, verify final setup and deployed roles after future changes, and commit only after review. The reusable runner requires a current **unoptimized** local synthetic baseline; it does not reverse existing optimizations. Full scale is default; smaller scales remain optional and expensive.
+
+## 10. Neon deployment-environment validation (December 8, 2026)
+
+### Method and scope
+A temporary isolated Neon branch of the full synthetic deployment dataset was used for both stages. The team reported 22 tables, 3,652,304 records, 48 baseline indexes and 41 RLS policies. Only the four selected indexes and R1 were reverted for the baseline and reapplied for the optimized stage; production was not modified by the benchmark. PostgreSQL 18.7, direct TLS connection with verify-full and required channel binding, API login with patient/clinician role context, patient 274 and clinician 34. Configured compute range was 0.25–2 CU, not a fixed measured capacity. Eight application SQL cases, one warm-up and seven measured EXPLAIN ANALYZE BUFFERS runs per case per stage (112 measured executions plus 16 warm-ups). Median server execution time excludes connection and network roundtrip time. Baseline and optimized runs used matching query hashes, identities, endpoint and server version. The runner used read-only transactions; schema changes were separately performed by the authorized owner on the temporary branch.
+
+| Query | Workload | Baseline ms | Optimized ms | Reduction % | Rows | Newly selected index |
+|---|---|---:|---:|---:|---:|---:|---|
+| PERF-03 | Patient notifications | 1.191 | 0.079 | 93.37 | 16 | idx_notification_patient_delivered |
+| PERF-04 | Clinician notifications | 2.701 | 1.677 | 37.91 | 100 | idx_notification_clinician_delivered |
+| PERF-06 | Patient adherence | 7.481 | 5.158 | 31.05 | 1 | None |
+| PERF-07 | Occurrence history | 2.637 | 2.011 | 23.74 | 50 | None |
+| PERF-10 | Clinician adherence | 441.476 | 354.564 | 19.69 | 1 | None |
+| PERF-11 | Clinician alert rules | 102.846 | 41.950 | 59.21 | 100 | idx_alert_rule_plan |
+| PERF-12 | Filtered alert rules | 12.132 | 0.317 | 97.39 | 1 | idx_alert_rule_plan |
+| PERF-17 | Overdue follow-ups | 0.173 | 0.096 | 44.51 | 1 | idx_followup_patient_open |
+
+All eight cases improved and all eight result multiset fingerprints matched; no empty results. Unweighted mean of reported percentage reductions: 50.86%; maximum reduction 97.39% (38.27x speedup). All four new indexes were valid and ready, and appeared in captured optimized plans. PERF-03 and PERF-17 had no index names in baseline plans; PERF-04 retained patient_pkey; PERF-11/12 retained patient_pkey but monitoring_plan_pkey no longer appeared. PERF-06/07/10 retained the same reported index names, consistent with the earlier controlled R1 experiment. Combined cloud testing does not isolate individual causal effects. Clinician adherence remains the most expensive selected query.
+
+| Storage metric | Baseline | Optimized |
+|---|---:|---:|
+| Tables | 22 | 22 |
+| Indexes (team-reported baseline; four additions) | 48 | 52 |
+| Table MiB | 331.219 | 331.219 |
+| Index MiB | 372.750 | 373.922 |
+| Total relation MiB | 703.969 | 705.141 |
+
+Additional relation storage: 1.172 MiB (approximately 0.17%). These are PostgreSQL relation sizes, not Neon billed storage or branch quota consumption. The statistics-based estimated row counts were zero in both snapshots; they are unavailable for meaningful cardinality reporting, not evidence of empty tables. The dataset count above comes from the team's separate verification.
+
+### Interpretation and limitations
+Local combined testing improved 17/23 queries; targeted Neon testing improved 8/8. Compare within each environment, not absolute timings across different PostgreSQL versions, hardware, identities and data distributions. Fixed stage order, cache warming and autoscaling can affect timings. Index names were extracted from saved plans; complete node-level and buffer comparisons were not independently reviewed for this report. The runner checked active RLS and limited patient-table isolation probes; this is not comprehensive occurrence-policy or cloud security regression coverage. No cloud worker, write, concurrency or end-to-end API timings are established by this experiment. Schema detection is structural rather than exact DDL certification; manual index validity and policy checks supplement it. The team's separate deployment checks and hosted application verification should be reported separately.
+
+Evidence directories (local, excluded from source control): `performance_results/neon_baseline_20261208T221747365512Z` and `performance_results/neon_optimized_20261208T222806063857Z`. Preserve measurements.csv, comparison.csv, validation.json, tables.csv and eight plan files per stage (comparison.csv is optimized only). Results in this section are transcribed from the supplied terminal outputs and validation JSON, not independently rerun. Coordinate branch cleanup after preserving evidence.

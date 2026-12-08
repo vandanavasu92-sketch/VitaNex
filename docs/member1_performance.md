@@ -1,5 +1,7 @@
 # Member 1 Phase 7: database performance
 
+Historical local experiment log. Interim conclusions below describe the stage at which they were recorded; final selection and Neon validation are summarized at the end.
+
 ## Prepared evidence
 
 - Exact row counts, table bytes, index bytes and total bytes for every public
@@ -27,7 +29,7 @@
 
 ## Boundaries
 
-- Never run these experiments against Neon, production or real patient data.
+- Never run these local experiments against Neon, production or real patient data. The separate read-only Neon runner is restricted to an approved temporary synthetic branch.
 - Candidate indexes are experiments, not database migrations.
 - Scratch-table write tests do not reproduce application triggers or RLS.
 - Concurrent Docker/psql timings include client-process startup cost.
@@ -260,3 +262,5 @@ The experiments used isolated scratch tables and did not measure complete applic
 - `notification_sensitivity_read.csv`
 - `notification_sensitivity_plans.json`
 - `notification_sensitivity_write.csv`
+### Final selection and cloud validation (December 8, 2026)
+The combined local workload selected the two delivered-notification partial indexes, the alert-rule plan index, the open-follow-up partial index and the role-specific occurrence RLS policy (R1). The four indexes and R1 were approved and integrated in PR 25. Existing vital, device and occurrence indexes were retained. The combined local workload improved 17/23 cases with equivalent results; the optimized backend regression passed 137/137 checks. The separate targeted Neon experiment improved 8/8 cases, with all eight fingerprints matching and all four new indexes appearing in optimized plans. Patient and clinician notification reductions were 93.37% and 37.91%; overdue follow-ups improved 44.51%. Relation storage increased 1.172 MiB (about 0.17%). These are SQL execution results, not API latency or a comprehensive cloud security test. See `docs/phase7_performance_report.md` for the full final results, limitations and evidence references. Earlier pending-selection statements in this log are historical, not outstanding approval requirements.
