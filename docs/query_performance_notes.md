@@ -858,3 +858,62 @@ synthetic dataset in a local environment.
 Production validation would additionally require repeated
 benchmarks, concurrent users, network latency measurements,
 write-heavy workloads and cloud resource monitoring.
+
+## Frontend production build and optimization opportunities
+
+### Production build verification — December 7, 2026
+
+The integrated React application completed its Vite production
+build successfully.
+
+| Build metric | Recorded result |
+|---|---:|
+| Vite version | 8.4.1 |
+| Transformed modules | 2,865 |
+| Build duration | 1.65 seconds |
+| JavaScript bundle | 915.98 KB |
+| JavaScript bundle, gzip | 258.81 KB |
+| CSS bundle | 121.31 KB |
+| CSS bundle, gzip | 21.48 KB |
+| Largest recorded image asset | 1,805.61 KB |
+
+These measurements describe the recorded local build and are
+not deployed application response-time measurements.
+
+### Non-blocking bundle-size warning
+
+Vite reported that a generated JavaScript chunk exceeded its
+500 KB warning threshold.
+
+The warning did not prevent compilation or production build
+completion. It identifies an opportunity to improve initial
+application loading, particularly on slower network connections.
+
+The actual impact on deployed application loading time has
+not yet been measured.
+
+### Design trade-off
+
+The current implementation prioritizes functional completeness,
+database query performance, access-control enforcement and
+integration stability for the project submission.
+
+Frontend bundle optimization is deferred rather than introducing
+late architectural changes into the verified application.
+
+### Future optimization opportunities
+
+- Route-based code splitting for patient and clinician workspaces.
+- Lazy loading of non-critical components and charting modules.
+- Compression and modern image formats such as WebP.
+- Review of shared dependencies and generated bundle composition.
+- Measurement of deployed initial load and navigation performance.
+
+These improvements should be evaluated using measured before
+and after results rather than assuming a performance gain.
+
+### Presentation takeaway
+
+Successful production build with a non-blocking bundle-size
+warning. Future optimization includes code splitting, lazy
+loading and image compression.

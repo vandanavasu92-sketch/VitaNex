@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from integration_support import session, require
 from phase4_full_integration_test import run as phase4
 
-def run(s):
+def run(s, password_reset_test=None):
     from backend.services.alert_engine import evaluate_recent_readings
     from backend.services.notification_worker import (create_followup_notifications, create_reading_overdue_notifications, dispatch_pending_notifications, escalate_unacknowledged_critical_alerts)
     from backend.services.worker_db import worker_connection
@@ -28,7 +28,15 @@ def run(s):
         finally:
             if old is None: os.environ.pop('VITANEX_LOCAL_RESET_DEMO',None)
             else: os.environ['VITANEX_LOCAL_RESET_DEMO']=old
-    s.step('P5-02 demo password reset to login',reset)
+
+    if password_reset_test is None:
+        s.step('P5-02 demo password reset to login', reset)
+    else:
+        s.step(
+            'P5-02 cloud password reset restrictions',
+            lambda: password_reset_test(s)
+        )
+
     def alert():
         s.rule=s.one("INSERT INTO alert_rule(plan_id,vital_type_id,rule_type,low_limit,severity,escalation_delay_minutes) VALUES (%s,3,'THRESHOLD',92,'CRITICAL',30) RETURNING rule_id",(s.plan,))['rule_id']
         evaluate_recent_readings()
@@ -98,8 +106,61 @@ def run(s):
             ids={r['notification_id'] for r in s.rows(f'SELECT notification_id FROM notification WHERE occurrence_id=%s AND {col} IS NOT NULL',(s.occ,))}
             require(len(ids)==1 and ids<={r['notification_id'] for r in s.call('GET',path,token)},'Overdue inbox delivery missing')
         before=s.dashboard()['adherence']
-        late=s.reading(98,1)
-        s.db.execute("UPDATE scheduled_reading_occurrence SET status='COMPLETED',matched_reading_id=%s,completed_at=now() WHERE occurrence_id=%s",(late,s.occ))
+        from psycopg.errors import RaiseException
+
+        # A measurement taken after the grace deadline cannot
+        # satisfy an earlier scheduled occurrence.
+        outside_window = s.reading(98, 1)
+
+        try:
+            with s.db.transaction():
+                s.db.execute(
+                    "UPDATE scheduled_reading_occurrence "
+                    "SET status='COMPLETED', matched_reading_id=%s, "
+                    "completed_at=now() WHERE occurrence_id=%s",
+                    (outside_window, s.occ),
+                )
+        except RaiseException as exc:
+            require(
+                "does not satisfy occurrence monitoring requirements"
+                in str(exc),
+                "Unexpected database integrity error",
+            )
+        else:
+            raise AssertionError(
+                "Out-of-window reading was incorrectly accepted"
+            )
+
+        require(
+            s.one(
+                "SELECT status FROM scheduled_reading_occurrence "
+                "WHERE occurrence_id=%s",
+                (s.occ,),
+            )["status"] == "MISSED",
+            "Rejected reading changed occurrence status",
+        )
+
+        # Simulate delayed submission of a measurement that was
+        # actually taken within the scheduled measurement window.
+        slot = s.one(
+            "SELECT due_at, grace_deadline_at "
+            "FROM scheduled_reading_occurrence "
+            "WHERE occurrence_id=%s",
+            (s.occ,),
+        )
+
+        recorded_at = slot["due_at"] + (
+            slot["grace_deadline_at"] - slot["due_at"]
+        ) / 2
+
+        late = s.reading(98, recorded_at=recorded_at.isoformat())
+
+        s.db.execute(
+            "UPDATE scheduled_reading_occurrence "
+            "SET status='COMPLETED', matched_reading_id=%s, "
+            "completed_at=now() WHERE occurrence_id=%s",
+            (late, s.occ),
+        )
         after=s.dashboard()['adherence']
         require(after['completed']==before['completed']+1 and after['missed']==before['missed']-1,'Adherence reconciliation mismatch')
     s.step('P5-07 missed reading, both inboxes, late reconciliation (SQL fixture)',missed)

@@ -81,3 +81,102 @@ Earlier attempts exposed a test expectation incompatible with the local email-ch
 The successful run logged `REVIEW: expired plan endpoint returns 200`. This is an open contract review, not a failure. Keep dynamic expiry display and do not introduce automatic COMPLETED updates at this checkpoint. See [clinical integration notes](../docs/clinical_integration_notes.md).
 
 Counts are check groups, not individual assertions or exhaustive requirement coverage. Reassignment and late reconciliation used SQL fixtures. Successful email-change synchronization is not asserted by P4-03; it checks restriction and rollback. Demo password reset is local-only. Dedicated runtime verification of alerts after schedule end dates, schedule/adherence handling, every vital subtype and trend-rule combination, concurrency, query performance, frontend, public hosting and external email/SMS delivery are outside this run. Previous Phase 2/3 results are separate; rerun affected tests if implementation or schema changes. Do not repeat the successful suite solely for documentation changes.
+
+## Final regression verification — December 7, 2026
+
+### Consolidated testing results
+
+| Test category | Successful checks |
+|---|---:|
+| Backend regression | 176/176 |
+| Synthetic data validation | 11/11 |
+| Wellness frontend logic | 11/11 |
+| Database integration | 16/16 |
+| Monitoring lifecycle integration | 7/7 |
+| Browser integration | 108/108 |
+| Total | 329/329 |
+
+The total represents successful tests and integration check groups
+across the recorded verification runs, rather than a single test
+runner execution.
+
+Ten browser tests were intentionally skipped according to the
+applicable password-reset configuration.
+
+The initial full browser execution produced 103 passing tests,
+five failures and ten intentional skips. The five failures were
+resolved by correcting outdated UI heading assertions. Targeted
+reruns passed without changes to application functionality.
+
+The complete browser suite was not rerun after these assertion
+corrections. Repeated successful checks are not double-counted.
+
+Additional verification:
+
+- Python dependency validation: PASS.
+- Python compilation: PASS.
+- Frontend dependency installation: PASS.
+- Frontend production build: PASS.
+- Browser test database cleanup: PASS.
+- Consolidated monitoring lifecycle execution: 7/7 PASS.
+
+### Monitoring lifecycle integration runner
+
+Permanent runner:
+`tests/backend/test_monitoring_lifecycle_integration.py`
+
+The runner verifies plan creation, schedule validation, occurrence
+generation, schedule modification, overdue notifications, late
+reading reconciliation, adherence consistency, access isolation
+and historical preservation after plan completion.
+
+Use a freshly initialized, empty local database with the
+`vitanex_integration_test_` prefix.
+
+Administrator and worker credentials are required. The runner
+commits synthetic fixtures and retains the database for inspection.
+
+See `docs/monitoring_implementation.md` for reproduction instructions.
+
+### Cloud integration testing
+
+Permanent runner:
+`tests/backend/run_cloud_integration.py`
+
+The cloud runner supports the existing database integration
+scenarios against a dedicated Neon PostgreSQL test database.
+
+Required safeguards include:
+
+- Explicit expected Neon hostname and database name.
+- Direct database endpoint rather than a pooled endpoint.
+- Dedicated database prefix `vitanex_integration_test_cloud_`.
+- TLS certificate and hostname verification.
+- Required channel binding.
+- Separate administrator, API and worker identities.
+- Verification of API role restrictions and worker permissions.
+- Empty integration database validation.
+- Explicit database confirmation before committing fixtures.
+- Disabled local password-reset and email-change demonstrations.
+
+The expected hostname and database name are configured through
+VITANEX_CLOUD_TEST_HOST and VITANEX_CLOUD_TEST_DB.
+
+Database connection settings, credentials, JWT configuration
+and TLS settings must be supplied through environment variables.
+
+The runner supports --phase 4, --phase 5 and --phase all.
+
+The configurable runner passed Python syntax and command-line
+validation. Cloud execution after the latest runner changes
+remains to be verified separately.
+
+Never execute integration tests against the deployed application
+database or a database containing real patient information.
+
+### Verification limitations
+
+The recorded results establish functional correctness for the
+tested scenarios. Dedicated concurrent workload stress testing,
+production-scale worker throughput testing and final deployed
+application verification remain outside this local regression run.

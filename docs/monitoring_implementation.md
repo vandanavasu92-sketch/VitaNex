@@ -640,3 +640,96 @@ See [Query Performance Notes](query_performance_notes.md)
 for the complete performance investigation and
 [Data Loading and Storage Metrics](data_loading_metrics.md)
 for updated storage measurements.
+
+## 15. Reproducible monitoring lifecycle integration testing
+
+### Verification results — December 7, 2026
+
+The complete monitoring lifecycle was verified in a single
+consolidated execution against a freshly initialized PostgreSQL
+integration database containing 22 tables and nine vital types.
+
+Permanent integration test:
+`tests/backend/test_monitoring_lifecycle_integration.py`
+
+| Check | Verification | Result |
+|---|---|---|
+| L01 | Plan creation, duplicate prevention and access isolation | PASS |
+| L02 | Schedule creation, input validation and patient isolation | PASS |
+| L03 | Occurrence generation and idempotency | PASS |
+| L04 | Schedule modification, cancellation and regeneration | PASS |
+| L05 | Missed readings, notifications and late reconciliation | PASS |
+| L06 | Adherence consistency, dashboard accuracy and security | PASS |
+| L07 | Plan completion and historical data preservation | PASS |
+
+Result: 7/7 integration check groups passed.
+
+### Testing approach
+
+The test uses the existing integration fixture and session helpers,
+authenticated patient and clinician API requests, actual occurrence
+workers, notification workers and database-level assertions.
+
+The fixture creates two clinicians and two patients with distinct
+clinician assignments. Monitoring plans and schedules are created
+through authenticated clinician APIs.
+
+A synthetic historical occurrence is inserted to simulate an overdue
+reading without requiring a real-time waiting period. This is a
+controlled test fixture, not a production occurrence-generation path.
+
+The test verifies that:
+
+- Repeated occurrence generation does not create duplicate slots.
+- Schedule changes cancel superseded future occurrences.
+- Replacement occurrences reflect the updated schedule.
+- Overdue occurrences are marked MISSED.
+- Patient reminders and clinician escalations are generated once.
+- Notification dispatch completes successfully.
+- Out-of-window measurements cannot satisfy missed occurrences.
+- Delayed submission of an in-window measurement reconciles the
+  occurrence to COMPLETED while preserving missed_at.
+- Patient and clinician adherence results agree.
+- Dashboard adherence agrees with the dedicated adherence API.
+- Unassigned clinicians and unauthorized users are denied access.
+- Plan completion cancels future pending occurrences while preserving
+  completed and cancelled occurrence history.
+
+### Reproduction instructions
+
+Initialize a fresh, empty local integration database using the current
+database/setup_database.sql and its referenced scripts.
+
+Run from the repository root with the Python virtual environment active:
+
+```bash
+DB_HOST=localhost \
+DB_PORT=5401 \
+DB_NAME=vitanex_integration_test_lifecycle_v2 \
+DB_WORKER_USER=vitanex_worker \
+VITANEX_LOCAL_RESET_DEMO=false \
+VITANEX_LOCAL_EMAIL_CHANGE_DEMO=false \
+PYTHONPATH="$PWD" \
+python tests/backend/test_monitoring_lifecycle_integration.py
+```
+
+Use a new, empty database with the required integration-test name
+prefix for each subsequent execution. The database name above
+identifies the verified execution and must not be reused while populated.
+
+The runner requires database confirmation and administrator credentials.
+Worker credentials are required for actual background-worker execution.
+
+Test records are committed to the isolated database and retained for
+inspection. No automatic database cleanup is performed.
+
+### Scope and limitations
+
+The consolidated execution confirms functional lifecycle correctness,
+role-based isolation and worker idempotency for the tested scenarios.
+
+It does not constitute a concurrent workload stress test or a
+production-scale worker throughput benchmark.
+
+The seven lifecycle groups are counted once in the overall regression
+summary, despite their successful repeated verification.
