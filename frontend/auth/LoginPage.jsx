@@ -235,6 +235,11 @@ export default function LoginPage({ onLogin }) {
 
           </header>
 
+          <p className="auth-notice" style={{ marginTop: 12 }}>
+            Academic demonstration developed at Rutgers University
+            using synthetic patient data. Not intended for clinical use.
+          </p>
+
 
           {/* Clinician / Patient selector */}
 
