@@ -234,6 +234,7 @@ frontend/dist/
 # Generated Playwright reports and test results
 tests/frontend/playwright-report*/
 tests/frontend/test-results*/
+performance_results/
 
 # Python cache
 __pycache__/
@@ -243,3 +244,5 @@ __pycache__/
 .env
 .env.*
 !.env.example
+/latest_indexes.txt
+/performance_indexes.txt

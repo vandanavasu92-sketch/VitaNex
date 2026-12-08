@@ -1,0 +1,14 @@
+BEGIN READ ONLY;
+SELECT current_database(), current_user, version(), pg_database_size(current_database());
+SELECT count(*) FROM pg_stat_user_tables WHERE schemaname='public';
+SELECT count(*) FROM pg_indexes WHERE schemaname='public';
+SELECT pg_stat_user_tables.relname, n_live_tup, c.reltuples, pg_table_size(relid), pg_indexes_size(relid), seq_scan, idx_scan FROM pg_stat_user_tables JOIN pg_class c ON c.oid=relid WHERE schemaname='public' ORDER BY pg_stat_user_tables.relname;
+SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY tablename,indexname;
+SELECT relname,indexrelname,idx_scan,pg_relation_size(indexrelid) FROM pg_stat_user_indexes WHERE schemaname='public' ORDER BY relname,indexrelname;
+SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY c.relname;
+SELECT * FROM pg_policies WHERE schemaname='public' ORDER BY tablename,policyname;
+SELECT rolname,rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname LIKE 'vitanex%' ORDER BY rolname;
+SELECT 'vital_reading',count(*) FROM public.vital_reading UNION ALL SELECT 'scheduled_reading_occurrence',count(*) FROM public.scheduled_reading_occurrence UNION ALL SELECT 'reading_context',count(*) FROM public.reading_context UNION ALL SELECT 'patient',count(*) FROM public.patient UNION ALL SELECT 'notification',count(*) FROM public.notification;
+SELECT status,count(*) FROM public.notification GROUP BY status;
+SELECT status,count(*) FROM public.scheduled_reading_occurrence GROUP BY status;
+COMMIT;
