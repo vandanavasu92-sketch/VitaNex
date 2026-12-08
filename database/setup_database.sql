@@ -22,3 +22,5 @@
 \ir security/05_profile_email_guards.sql
 \ir security/06_clinician_profile_permissions.sql
 \ir security/07_monitoring_permissions.sql
+
+\ir security/08_function_security.sql

@@ -17,18 +17,20 @@ def wait(url, proc):
     raise RuntimeError('Server did not become ready: '+url)
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--headed',action='store_true'); p.add_argument('--source-database',choices=('vitanex','vitanex_latest_test'),default='vitanex',help='Local synthetic database to clone (default: vitanex)'); mode=p.add_mutually_exclusive_group(); mode.add_argument('--reset-disabled',action='store_true'); mode.add_argument('--reset-enabled',action='store_true'); scope=p.add_mutually_exclusive_group(); scope.add_argument('--ui-only',action='store_true'); scope.add_argument('--backend-only',action='store_true'); p.add_argument('--grep',help='Playwright test title regular expression; requires --ui-only'); args=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--headed',action='store_true'); p.add_argument('--source-database',choices=('vitanex','vitanex_latest_test','vitanex_monitoring_validation'),default='vitanex',help='Local synthetic database to clone (default: vitanex)'); mode=p.add_mutually_exclusive_group(); mode.add_argument('--reset-disabled',action='store_true'); mode.add_argument('--reset-enabled',action='store_true'); scope=p.add_mutually_exclusive_group(); scope.add_argument('--ui-only',action='store_true'); scope.add_argument('--backend-only',action='store_true'); p.add_argument('--grep',help='Playwright test title regular expression; requires --ui-only'); args=p.parse_args()
     if args.grep and not args.ui_only: p.error('--grep requires --ui-only')
     load_dotenv(ROOT/'.env')
     if os.getenv('DB_HOST') not in ('localhost','127.0.0.1','::1'):
         raise SystemExit('Refusing: source database must be on local PostgreSQL.')
+    if args.source_database not in ('vitanex','vitanex_latest_test','vitanex_monitoring_validation'):
+        raise SystemExit('Refusing: source must be an approved local synthetic database.')
     required=['DB_PORT','DB_API_USER','DB_API_PASSWORD','JWT_SECRET_KEY'] + ([] if args.ui_only else ['DB_WORKER_USER','DB_WORKER_PASSWORD'])
     missing=[k for k in required if not os.getenv(k)]
     if missing: raise SystemExit('Missing .env settings: '+', '.join(missing))
     for port in (() if args.backend_only else (8011,5174)):
         with socket.socket() as s:
             if s.connect_ex(('127.0.0.1',port))==0: raise SystemExit(f'Port {port} already in use.')
-    if input('Local SYNTHETIC data only. Stop development FastAPI/workers and disconnect DBeaver from vitanex. Type YES: ')!='YES': return 1
+    if input('Local SYNTHETIC data only. Stop development FastAPI/workers and disconnect DBeaver from the source database. Type YES: ')!='YES': return 1
     admin=getpass.getpass('PostgreSQL admin password: ')
     settings=dict(host=os.environ['DB_HOST'],port=os.environ['DB_PORT'],user=os.getenv('DB_ADMIN_USER','postgres'),password=admin,dbname='postgres',autocommit=True)
     modes=[True] if args.reset_disabled else [False] if args.reset_enabled else [False,True]
