@@ -1,9 +1,8 @@
 -- VitaNex clinical demo-data generator (additive; does not create or alter tables).
 -- Run only after the full VitaNex schema and core monitoring data have been loaded.
 -- Uses the existing clinical tables; this script does not create or alter tables.
--- Intended targets: alert_rule 7,200; alert 3,000; alert_evidence 4,800;
--- alert_status_history 6,720; clinical_review 1,200; clinical_note 900;
--- follow_up 1,200; notification 12,600.
+-- Seed 7,200 alert rules. Clinical event totals depend on qualifying readings.
+-- Keep the existing row caps for alerts, reviews, notes and reminders.
 -- Safe to run once on a clean demo database. It refuses to run if clinical rows exist.
 \set ON_ERROR_STOP on
 \timing on
@@ -61,105 +60,64 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- 2) Select one valid reading per patient/rule pair and create exactly 3,000 alerts.
+-- 2) Find only readings that meet the seeded threshold rule. Missing
+-- numeric measurements (including HI/LO), wrong contexts and values equal
+-- to a boundary cannot trigger a numeric threshold alert.
 CREATE TEMP TABLE demo_alert_seed ON COMMIT DROP AS
-WITH candidates AS (
-  SELECT r.rule_id, r.vital_type_id, p.patient_id, p.clinician_id,
-         vr.reading_id, vr.recorded_at,
-         row_number() OVER (PARTITION BY p.patient_id, r.rule_id ORDER BY vr.recorded_at, vr.reading_id) AS per_pair
-  FROM alert_rule r
-  JOIN monitoring_plan mp ON mp.plan_id=r.plan_id
-  JOIN patient p ON p.patient_id=mp.patient_id
-  JOIN LATERAL (
-    SELECT reading_id, recorded_at FROM vital_reading v
-    WHERE v.patient_id=p.patient_id AND v.vital_type_id=r.vital_type_id AND v.quality_status='VALID'
-    ORDER BY recorded_at, reading_id LIMIT 1
-  ) vr ON TRUE
-), distinct_pairs AS (
-  SELECT *, row_number() OVER (ORDER BY patient_id, rule_id) AS rn
-  FROM candidates WHERE per_pair=1
-)
-SELECT * FROM distinct_pairs WHERE rn <= 3000;
-
-DO $$ BEGIN
-  IF (SELECT count(*) FROM demo_alert_seed) <> 3000 THEN
-    RAISE EXCEPTION 'Could not find 3,000 patient/rule/reading combinations; found %', (SELECT count(*) FROM demo_alert_seed);
-  END IF;
-END $$;
+SELECT p.patient_id, p.clinician_id, r.rule_id, r.vital_type_id,
+       qualifying.reading_id, qualifying.recorded_at, qualifying.observed_value,
+       qualifying.evidence_position
+FROM alert_rule r
+JOIN monitoring_plan mp ON mp.plan_id = r.plan_id
+JOIN patient p ON p.patient_id = mp.patient_id
+JOIN LATERAL (
+    SELECT v.reading_id, v.recorded_at, value.observed_value,
+           row_number() OVER (ORDER BY v.recorded_at, v.reading_id) AS evidence_position
+    FROM vital_reading v
+    LEFT JOIN blood_pressure_detail bp ON bp.reading_id = v.reading_id
+    CROSS JOIN LATERAL (VALUES (
+        CASE WHEN r.measured_component = 'SYSTOLIC' THEN bp.systolic
+             WHEN r.measured_component = 'DIASTOLIC' THEN bp.diastolic
+             ELSE v.numeric_value END
+    )) AS value(observed_value)
+    WHERE v.patient_id = p.patient_id AND v.vital_type_id = r.vital_type_id
+      AND v.quality_status = 'VALID' AND v.recorded_at <= CURRENT_TIMESTAMP
+      AND (value.observed_value < r.low_limit OR value.observed_value > r.high_limit)
+      AND (r.context_type IS NULL OR EXISTS (
+          SELECT FROM reading_context c WHERE c.reading_id = v.reading_id
+            AND c.context_type = r.context_type AND c.context_value = r.context_value
+      ))
+    ORDER BY v.recorded_at, v.reading_id LIMIT 2
+) qualifying ON TRUE
+WHERE r.enabled AND r.rule_type = 'THRESHOLD';
 
 INSERT INTO alert(patient_id, vital_type_id, primary_rule_id, clinician_id, severity,
                   status, triggered_at, last_triggered_at)
 SELECT s.patient_id, s.vital_type_id, s.rule_id, s.clinician_id, r.severity,
        'NEW', s.recorded_at, s.recorded_at
-FROM demo_alert_seed s JOIN alert_rule r ON r.rule_id=s.rule_id;
+FROM demo_alert_seed s JOIN alert_rule r ON r.rule_id = s.rule_id
+WHERE s.evidence_position = 1
+ORDER BY s.patient_id, s.rule_id LIMIT 3000;
 
--- 3) 4,800 evidence rows: one matching reading for every alert plus a second reading
--- for 1,800 alerts. The query checks availability rather than inventing reading IDs.
+-- 3) Store one matching reading per alert and up to 1,800 more matching
+-- readings. Both positions use the same rule and measured component.
+WITH evidence AS (
+    SELECT a.alert_id, s.*,
+           row_number() OVER (PARTITION BY s.evidence_position ORDER BY a.alert_id) AS position_rank
+    FROM demo_alert_seed s
+    JOIN alert a ON a.patient_id = s.patient_id AND a.primary_rule_id = s.rule_id
+)
 INSERT INTO alert_evidence(alert_id, reading_id, rule_id, evidence_type,
                            observed_value, evidence_details, evaluated_at)
-SELECT a.alert_id, s.reading_id, s.rule_id, 'THRESHOLD',
-       CASE
-         WHEN s.vital_type_id = 1 AND r.measured_component = 'SYSTOLIC'
-           THEN bp.systolic::NUMERIC(10,2)
-         WHEN s.vital_type_id = 1 AND r.measured_component = 'DIASTOLIC'
-           THEN bp.diastolic::NUMERIC(10,2)
-         ELSE vr.numeric_value
-       END,
-       jsonb_build_object('demo', true, 'source_reading_id', s.reading_id),
-       s.recorded_at
-FROM demo_alert_seed s
-JOIN alert a ON a.patient_id=s.patient_id AND a.primary_rule_id=s.rule_id
-JOIN alert_rule r ON r.rule_id=s.rule_id
-JOIN vital_reading vr ON vr.reading_id=s.reading_id
-LEFT JOIN blood_pressure_detail bp ON bp.reading_id=s.reading_id;
+SELECT alert_id, reading_id, rule_id, 'THRESHOLD', observed_value,
+       jsonb_build_object('demo', true, 'source_reading_id', reading_id,
+                          'supporting_reading', evidence_position = 2),
+       recorded_at
+FROM evidence
+WHERE evidence_position = 1 OR position_rank <= 1800
+ORDER BY alert_id, evidence_position;
 
-WITH second_readings AS (
-    SELECT a.alert_id, s.patient_id, s.vital_type_id, s.rule_id,
-           r.measured_component,
-           v.reading_id, v.numeric_value, v.recorded_at,
-           row_number() OVER (ORDER BY a.alert_id) AS rn
-    FROM demo_alert_seed s
-    JOIN alert a ON a.patient_id=s.patient_id AND a.primary_rule_id=s.rule_id
-    JOIN alert_rule r ON r.rule_id=s.rule_id
-    JOIN LATERAL (
-        SELECT reading_id, numeric_value, recorded_at
-        FROM vital_reading v
-        WHERE v.patient_id=s.patient_id
-          AND v.vital_type_id=s.vital_type_id
-          AND v.quality_status='VALID'
-          AND v.reading_id<>s.reading_id
-        ORDER BY v.recorded_at, v.reading_id
-        LIMIT 1
-    ) v ON TRUE
-)
-INSERT INTO alert_evidence(
-    alert_id, reading_id, rule_id, evidence_type,
-    observed_value, evidence_details, evaluated_at
-)
-SELECT sr.alert_id, sr.reading_id, sr.rule_id, 'THRESHOLD',
-       CASE
-           WHEN sr.vital_type_id = 1
-                AND sr.measured_component = 'SYSTOLIC'
-               THEN bp.systolic::NUMERIC(10,2)
-           WHEN sr.vital_type_id = 1
-                AND sr.measured_component = 'DIASTOLIC'
-               THEN bp.diastolic::NUMERIC(10,2)
-           ELSE sr.numeric_value
-       END,
-       jsonb_build_object('demo', true, 'supporting_reading', true),
-       sr.recorded_at
-FROM second_readings sr
-LEFT JOIN blood_pressure_detail bp ON bp.reading_id=sr.reading_id
-WHERE sr.rn <= 1800;
-
-DO $$ BEGIN
-  IF (SELECT count(*) FROM alert_evidence) <> 4800 THEN
-    RAISE EXCEPTION 'Could not create exactly 4,800 evidence rows; created %', (SELECT count(*) FROM alert_evidence);
-  END IF;
-END $$;
-
--- 4) The alert INSERT trigger already created 3,000 initial NEW history rows.
--- Add 3,000 ACKNOWLEDGED transitions and 720 IN_REVIEW transitions = 6,720 total.
+-- 4) Preserve the usual alert lifecycle for every generated alert.
 INSERT INTO alert_status_history(alert_id, previous_status, new_status, changed_at,
                                  changed_by_actor_type, changed_by_clinician_id, change_reason)
 SELECT a.alert_id, 'NEW', 'ACKNOWLEDGED', a.triggered_at + interval '1 minute',
@@ -177,7 +135,7 @@ SELECT alert_id, 'ACKNOWLEDGED', 'IN_REVIEW', triggered_at + interval '2 minutes
        'CLINICIAN', clinician_id, 'Synthetic demo review started'
 FROM first_alerts WHERE rn <= 720;
 
--- 5) 1,200 reviews, 900 notes, 1,200 follow-ups.
+-- 5) Generate up to 1,200 reviews and follow-ups and 900 notes.
 CREATE TEMP TABLE demo_review_seed ON COMMIT DROP AS
 SELECT alert_id, patient_id, clinician_id,
        row_number() OVER (ORDER BY alert_id) AS rn
@@ -206,18 +164,25 @@ SELECT rs.patient_id, rs.clinician_id, cr.review_id,
        CASE WHEN rs.rn % 6=0 THEN 'PATIENT_CALL' WHEN rs.rn % 6=1 THEN 'REMEASURE'
             WHEN rs.rn % 6=2 THEN 'MEDICATION_REVIEW' WHEN rs.rn % 6=3 THEN 'APPOINTMENT'
             WHEN rs.rn % 6=4 THEN 'DEVICE_CHECK' ELSE 'OTHER' END,
-       'Synthetic follow-up task for demonstration.', now(), now() + ((rs.rn % 14) || ' days')::interval
+       CASE rs.rn % 6
+           WHEN 0 THEN 'A clinician call is listed for follow-up.'
+           WHEN 1 THEN 'A repeat measurement is listed for clinician review.'
+           WHEN 2 THEN 'A medication review is listed for follow-up.'
+           WHEN 3 THEN 'An appointment-related follow-up is listed. Check with your care team for details.'
+           WHEN 4 THEN 'A device check is listed for follow-up.'
+           ELSE 'A general follow-up is listed. Check with your care team for details.'
+       END, now(), now() + ((rs.rn % 14) || ' days')::interval
 FROM demo_review_seed rs JOIN clinical_review cr ON cr.alert_id=rs.alert_id
 WHERE rs.rn <= 1200;
 
--- 6) 12,600 notifications: alert recipients (6,000), follow-up recipients (2,400),
--- and source-free upcoming-reading reminders (4,200).
+-- 6) Notify the recorded recipients and use real pending occurrences for
+-- upcoming reading reminders.
 INSERT INTO notification(patient_id, recipient_patient_id, notification_type, priority,
                          title, message, alert_id)
 SELECT a.patient_id, a.patient_id, 'CLINICAL_ALERT',
        CASE a.severity WHEN 'CRITICAL' THEN 'URGENT' WHEN 'HIGH' THEN 'HIGH' ELSE 'NORMAL' END,
-       'Clinical alert', 'A new clinical alert is available in VitaNex.', a.alert_id
-FROM alert a;
+       'Clinical alert', 'A clinical alert is available for ' || v.vital_name || '.', a.alert_id
+FROM alert a JOIN vital_type v USING (vital_type_id);
 
 INSERT INTO notification(patient_id, recipient_clinician_id, notification_type, priority,
                          title, message, alert_id)
@@ -229,7 +194,7 @@ FROM alert a;
 INSERT INTO notification(patient_id, recipient_patient_id, notification_type, priority,
                          title, message, followup_id)
 SELECT f.patient_id, f.patient_id, 'FOLLOWUP_DUE', 'NORMAL',
-       'Follow-up assigned', 'A clinician has assigned you a follow-up task.', f.followup_id
+       'Follow-up assigned', f.description, f.followup_id
 FROM follow_up f;
 
 INSERT INTO notification(patient_id, recipient_clinician_id, notification_type, priority,
@@ -238,18 +203,19 @@ SELECT f.patient_id, f.clinician_id, 'FOLLOWUP_DUE', 'NORMAL',
        'Follow-up assigned', 'A follow-up task has been assigned to your patient.', f.followup_id
 FROM follow_up f;
 
-WITH patients AS (
-  SELECT patient_id, row_number() OVER (ORDER BY patient_id) AS rn, count(*) OVER () AS total
-  FROM patient
-), reminder_targets AS (
-  SELECT g.n, p.patient_id
-  FROM generate_series(1, 4200) AS g(n)
-  JOIN patients p ON p.rn = ((g.n - 1) % p.total) + 1
-)
-INSERT INTO notification(patient_id, recipient_patient_id, notification_type, priority, title, message)
-SELECT patient_id, patient_id, 'UPCOMING_READING', 'LOW',
-       'Upcoming reading reminder', 'Please complete your next scheduled reading.'
-FROM reminder_targets;
+INSERT INTO notification(patient_id, recipient_patient_id, notification_type, priority,
+                         title, message, occurrence_id)
+SELECT p.patient_id, p.patient_id, 'UPCOMING_READING', 'LOW',
+       'Upcoming reading reminder', v.vital_name || ' is scheduled.', o.occurrence_id
+FROM scheduled_reading_occurrence o
+JOIN monitoring_schedule s USING (schedule_id)
+JOIN monitoring_plan p USING (plan_id)
+JOIN vital_type v USING (vital_type_id)
+WHERE o.status = 'PENDING' AND o.due_at >= CURRENT_TIMESTAMP
+  AND s.schedule_status = 'ACTIVE' AND p.status = 'ACTIVE'
+  AND (o.due_at AT TIME ZONE 'UTC')::date >= p.start_date
+  AND (p.end_date IS NULL OR (o.due_at AT TIME ZONE 'UTC')::date <= p.end_date)
+ORDER BY o.due_at, o.occurrence_id LIMIT 4200;
 
 DO $$
 DECLARE counts record;
@@ -263,10 +229,10 @@ BEGIN
          (SELECT count(*) FROM follow_up) AS followups,
          (SELECT count(*) FROM notification) AS notifications
   INTO counts;
-  IF counts.rules<>7200 OR counts.alerts<>3000 OR counts.evidence<>4800
-     OR counts.history<>6720 OR counts.reviews<>1200 OR counts.notes<>900
-     OR counts.followups<>1200 OR counts.notifications<>12600 THEN
-    RAISE EXCEPTION 'Clinical target counts not met: %', row_to_json(counts);
+  IF EXISTS (SELECT FROM alert a WHERE NOT EXISTS (
+      SELECT FROM alert_evidence e WHERE e.alert_id = a.alert_id
+  )) THEN
+    RAISE EXCEPTION 'Seeded alert is missing qualifying evidence';
   END IF;
   RAISE NOTICE 'Clinical demo rows: rules %, alerts %, evidence %, history %, reviews %, notes %, follow-ups %, notifications %',
     counts.rules, counts.alerts, counts.evidence, counts.history, counts.reviews,

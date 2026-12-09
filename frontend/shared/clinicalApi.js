@@ -41,10 +41,11 @@ export const clinicalApi = {
   clinicianProfile: (token) =>
     request('/clinicians/me', token),
 
-  clinicianDashboard: (token, params = {}) =>
+  clinicianDashboard: (token, params = {}, options = {}) =>
     request(
       `/clinicians/me/dashboard${buildQuery(params)}`,
-      token
+      token,
+      options
     ),
 
   // Assigned patients

@@ -4,12 +4,14 @@ Existing JWT dependencies, API database login and RLS are retained.
 No worker or schema changes. Dates and reporting windows use UTC.
 """
 from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.auth.security import get_current_patient, get_current_clinician
 from backend.db.connection import get_api_connection
 from backend.services.monitoring_adherence import calculate_monitoring_adherence
+from backend.services.patient_messages import describe_demo_follow_up, fetch_patient_notifications
 
 router = APIRouter()
 
@@ -42,6 +44,8 @@ def _notifications(cur, role, identity, limit):
     recipient = {'patient': 'recipient_patient_id', 'clinician': 'recipient_clinician_id'}[role]
     count = _one(cur, f"""SELECT count(*) AS unread_count FROM public.notification
         WHERE {recipient}=%s AND status='SENT'""", (identity,))
+    if role == 'patient':
+        return {**count, 'recent': fetch_patient_notifications(cur, identity, limit, include_patient_id=True)}
     recent = _all(cur, f"""SELECT notification_id, patient_id, notification_type,
         priority, title, message, status, created_at, sent_at, read_at
         FROM public.notification WHERE {recipient}=%s AND status IN ('SENT','READ')
@@ -133,6 +137,7 @@ def get_patient_dashboard(
         followups = _all(cur, """SELECT followup_id,followup_type,description,assigned_at,due_at,status,
             (due_at<CURRENT_TIMESTAMP) AS is_overdue FROM public.follow_up
             WHERE patient_id=%s AND status='OPEN' ORDER BY due_at,followup_id LIMIT %s""", (patient_id, limit))
+        followups = [describe_demo_follow_up(row) for row in followups]
         followup_summary = _one(cur, """SELECT count(*) AS open_count,
             count(*) FILTER (WHERE due_at<CURRENT_TIMESTAMP) AS overdue_count
             FROM public.follow_up WHERE patient_id=%s AND status='OPEN'""", (patient_id,))
@@ -159,55 +164,88 @@ def get_patient_dashboard(
 _ALERT_ORDER = "CASE a.severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 ELSE 4 END, a.triggered_at, a.alert_id"
 
 
-def _trend(cur, clinician_id, vital_type_id, window):
-    """Alert-linked valid readings; otherwise latest assigned-patient series.
+_TREND_WINDOWS = {'24h': timedelta(days=1), '7d': timedelta(days=7), '30d': timedelta(days=30)}
+_TREND_VITALS = {'spo2': 3, 'blood_pressure': 1}
 
-    Anchor to a real recorded timestamp (not today's date for historical demo data).
-    BP returns both components; a rule threshold applies only to its named component.
-    Current rule limits are configuration, not a reconstructed historical snapshot.
-    """
-    anchor = _one(cur, f"""SELECT a.alert_id,a.patient_id,
-        p.first_name||' '||p.last_name AS patient_name,
-        v.reading_id AS anchor_reading_id,v.recorded_at AS anchor_at,
-        r.rule_id,r.rule_type,r.measured_component,r.low_limit,r.high_limit
-        FROM public.alert a JOIN public.patient p ON p.patient_id=a.patient_id
-        JOIN LATERAL (
-            SELECT e.rule_id,vr.reading_id,vr.recorded_at
-            FROM public.alert_evidence e JOIN public.vital_reading vr ON vr.reading_id=e.reading_id
-            WHERE e.alert_id=a.alert_id AND vr.patient_id=a.patient_id
-              AND vr.vital_type_id=a.vital_type_id AND vr.quality_status='VALID'
-              AND vr.recorded_at<=CURRENT_TIMESTAMP
-            ORDER BY e.evaluated_at DESC,e.evidence_id DESC LIMIT 1
-        ) v ON TRUE
-        JOIN public.alert_rule r ON r.rule_id=v.rule_id
-        WHERE p.clinician_id=%s AND a.vital_type_id=%s AND a.status<>'RESOLVED'
-        ORDER BY {_ALERT_ORDER} LIMIT 1""", (clinician_id,vital_type_id))
-    selection = 'ALERT_EVIDENCE'
-    if anchor is None:
-        selection = 'LATEST_ASSIGNED_READING'
-        anchor = _one(cur, """SELECT p.patient_id,p.first_name||' '||p.last_name AS patient_name,
-            v.reading_id AS anchor_reading_id,v.recorded_at AS anchor_at
-            FROM public.patient p JOIN LATERAL (
-                SELECT reading_id,recorded_at FROM public.vital_reading
-                WHERE patient_id=p.patient_id AND vital_type_id=%s AND quality_status='VALID'
-                  AND recorded_at<=CURRENT_TIMESTAMP
-                ORDER BY recorded_at DESC,reading_id DESC LIMIT 1
-            ) v ON TRUE WHERE p.clinician_id=%s
-            ORDER BY v.recorded_at DESC,v.reading_id DESC LIMIT 1""", (vital_type_id,clinician_id))
-        if anchor is None:
-            return None
-        anchor.update(alert_id=None,rule_id=None,rule_type=None,measured_component=None,low_limit=None,high_limit=None)
-    end=anchor['anchor_at']
-    start=end-window
-    catalog=_one(cur, 'SELECT vital_type_id,vital_name,canonical_unit FROM public.vital_type WHERE vital_type_id=%s', (vital_type_id,))
-    points=_all(cur, """SELECT v.reading_id,v.recorded_at,v.numeric_value,b.systolic,b.diastolic
-        FROM public.vital_reading v LEFT JOIN public.blood_pressure_detail b ON b.reading_id=v.reading_id
-        WHERE v.patient_id=%s AND v.vital_type_id=%s AND v.quality_status='VALID'
-          AND v.recorded_at BETWEEN %s AND %s
-        ORDER BY v.recorded_at DESC,v.reading_id DESC LIMIT 201""", (anchor['patient_id'],vital_type_id,start,end))
-    return {**anchor,**catalog,'selection':selection,'from_at':start,'to_at':end,
-            'thresholds_are_current_rule_config':anchor['rule_id'] is not None,
-            'truncated':len(points)>200,'readings':list(reversed(points[:200]))}
+
+def _monitoring_trends(cur, clinician_id, patient_id, window):
+    patients = _all(cur, """SELECT patient_id, first_name || ' ' || last_name AS patient_name
+        FROM public.patient WHERE clinician_id=%s ORDER BY last_name, first_name, patient_id""", (clinician_id,))
+    assigned = {patient['patient_id']: patient for patient in patients}
+    explicit = patient_id is not None
+    if explicit and patient_id not in assigned:
+        raise HTTPException(404, 'Assigned patient not found')
+    trends = dict.fromkeys(_TREND_VITALS)
+    if not assigned:
+        return patients, None, trends
+
+    end = _one(cur, 'SELECT CURRENT_TIMESTAMP AS end_at')['end_at']
+    start = end - _TREND_WINDOWS[window]
+    if not explicit:
+        # Probe the patient history index for each vital within the window.
+        preferred = _one(cur, """SELECT p.patient_id
+            FROM public.patient p CROSS JOIN (VALUES (1), (3)) AS vt(vital_type_id)
+            JOIN LATERAL (
+                SELECT v.recorded_at FROM public.vital_reading v
+                WHERE v.patient_id=p.patient_id AND v.vital_type_id=vt.vital_type_id
+                  AND v.quality_status='VALID' AND v.recorded_at BETWEEN %s AND %s
+                ORDER BY v.recorded_at DESC, v.reading_id DESC LIMIT 1
+            ) recent ON TRUE
+            WHERE p.clinician_id=%s
+            GROUP BY p.patient_id
+            ORDER BY count(*) DESC, max(recent.recorded_at) DESC, p.patient_id LIMIT 1""",
+            (start, end, clinician_id))
+        patient_id = preferred['patient_id'] if preferred else patients[0]['patient_id']
+
+    rules = _all(cur, """SELECT vital_type_id, rule_id, rule_type, measured_component, low_limit, high_limit
+        FROM (
+            SELECT r.*, count(*) OVER (PARTITION BY r.vital_type_id, r.measured_component) AS matches
+            FROM public.monitoring_plan m JOIN public.alert_rule r USING (plan_id)
+            WHERE m.patient_id=%s AND m.status='ACTIVE' AND m.start_date<=CURRENT_DATE
+              AND (m.end_date IS NULL OR m.end_date>=CURRENT_DATE)
+              AND r.vital_type_id IN (1,3) AND r.enabled AND r.rule_type='THRESHOLD'
+              AND r.context_type IS NULL
+        ) configured WHERE matches=1 ORDER BY vital_type_id, measured_component""", (patient_id,))
+    series = _all(cur, """SELECT vt.vital_type_id, vt.vital_name, vt.canonical_unit,
+               point.reading_id, point.recorded_at, point.numeric_value, b.systolic, b.diastolic
+        FROM public.vital_type vt
+        LEFT JOIN LATERAL (
+            SELECT v.reading_id, v.recorded_at, v.numeric_value
+            FROM public.vital_reading v
+            WHERE v.patient_id=%s AND v.vital_type_id=vt.vital_type_id
+              AND v.quality_status='VALID' AND v.recorded_at BETWEEN %s AND %s
+            ORDER BY v.recorded_at DESC, v.reading_id DESC LIMIT 201
+        ) point ON TRUE
+        LEFT JOIN public.blood_pressure_detail b ON b.reading_id=point.reading_id
+        WHERE vt.vital_type_id IN (1,3)
+        ORDER BY vt.vital_type_id, point.recorded_at DESC, point.reading_id DESC""", (patient_id, start, end))
+    for key, vital in _TREND_VITALS.items():
+        rows = [row for row in series if row['vital_type_id'] == vital]
+        points = [{field: row[field] for field in ('reading_id', 'recorded_at', 'numeric_value', 'systolic', 'diastolic')}
+                  for row in rows if row['reading_id'] is not None]
+        latest = points[0] if points else _one(cur, """SELECT reading_id, recorded_at
+            FROM public.vital_reading WHERE patient_id=%s AND vital_type_id=%s
+              AND quality_status='VALID' AND recorded_at<%s
+            ORDER BY recorded_at DESC, reading_id DESC LIMIT 1""", (patient_id, vital, start))
+        thresholds = [{field: rule[field] for field in
+                       ('rule_id', 'rule_type', 'measured_component', 'low_limit', 'high_limit')}
+                      for rule in rules if rule['vital_type_id'] == vital]
+        legacy_threshold = thresholds[0] if len(thresholds) == 1 else dict.fromkeys(
+            ('rule_id', 'rule_type', 'measured_component', 'low_limit', 'high_limit'))
+        trends[key] = {
+            **assigned[patient_id], **legacy_threshold,
+            **{field: rows[0][field] for field in ('vital_type_id', 'vital_name', 'canonical_unit')},
+            'alert_id': None,
+            'selection': 'SELECTED_PATIENT' if explicit else 'LATEST_ASSIGNED_READING',
+            'anchor_reading_id': latest['reading_id'] if latest else None,
+            'anchor_at': latest['recorded_at'] if latest else None,
+            'last_reading_at': latest['recorded_at'] if latest else None,
+            'from_at': start, 'to_at': end,
+            'thresholds': thresholds,
+            'thresholds_are_current_rule_config': bool(thresholds),
+            'truncated': len(points) > 200, 'readings': list(reversed(points[:200])),
+        }
+    return patients, patient_id, trends
 
 
 @router.get('/clinicians/me/dashboard', tags=['Clinician Dashboard'])
@@ -216,6 +254,8 @@ def get_clinician_dashboard(
     adherence_to: date | None = Query(default=None),
     limit: int = Query(default=5, ge=1, le=20),
     clinician_id: int = Depends(get_current_clinician),
+    trend_patient_id: int | None = Query(default=None, ge=1, le=9223372036854775807),
+    trend_window: Literal['24h', '7d', '30d'] = Query(default='7d'),
 ):
     """Read-only clinician overview, scoped to currently assigned patients.
 
@@ -229,6 +269,9 @@ def get_clinician_dashboard(
             FROM public.clinician WHERE clinician_id=%s""", (clinician_id,))
         if clinician is None:
             raise HTTPException(404, 'Clinician profile not found')
+        trend_patients, selected_patient, trends = _monitoring_trends(
+            cur, clinician_id, trend_patient_id, trend_window,
+        )
         summary = _one(cur, """SELECT count(*) AS total_patients,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM public.monitoring_plan m
                 WHERE m.patient_id=p.patient_id AND m.status='ACTIVE' AND m.start_date<=CURRENT_DATE
@@ -264,7 +307,6 @@ def get_clinician_dashboard(
             cur, start, end, clinician_id=clinician_id
         )
         return {'clinician':clinician,'summary':summary,'priority_attention':priority,
-                'todays_actions':actions,'monitoring_trends':{
-                    'spo2':_trend(cur,clinician_id,3,timedelta(hours=6)),
-                    'blood_pressure':_trend(cur,clinician_id,1,timedelta(days=7))},
+                'todays_actions':actions,'monitoring_trends':trends,
+                'trend_patients':trend_patients,'trend_patient_id':selected_patient,'trend_window':trend_window,
                 'monitoring_adherence':adherence}

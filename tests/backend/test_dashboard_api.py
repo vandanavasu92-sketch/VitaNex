@@ -8,7 +8,7 @@ No permanent table, permission or row changes; sequence values can advance.
 import os
 import sys
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from getpass import getpass
 from pathlib import Path
 from unittest.mock import patch
@@ -109,7 +109,10 @@ def main():
             col={'patient':'recipient_patient_id','clinician':'recipient_clinician_id'}[role]
             eq(body['unread_count'],scalar(f"SELECT count(*) FROM notification WHERE {col}=%s AND status='SENT'",(ident,)),'unread count')
             expected=rows(f"SELECT notification_id,patient_id,notification_type,priority,title,message,status,created_at,sent_at,read_at FROM notification WHERE {col}=%s AND status IN ('SENT','READ') ORDER BY sent_at DESC NULLS LAST,notification_id DESC LIMIT %s",(ident,limit))
-            eq(body['recent'],expected,'recipient-specific notification contents and order')
+            eq([{k:v for k,v in row.items() if k!='message'} for row in body['recent']],
+               [{k:v for k,v in row.items() if k!='message'} for row in expected],
+               'recipient-specific notification metadata and order')
+            require(all(row['message'] for row in body['recent']), 'Notification text is unavailable')
 
         def patient_check(ident,headers,start=None,end=None,limit=5):
             params={'limit':limit}
@@ -162,15 +165,19 @@ def main():
             eq(body['devices'],devices,'owned devices')
             eq(body['device_summary'],dict(total=len(devices),connected=sum(d['current_status']=='CONNECTED' for d in devices)),'device counts')
             eq(body['recent_alerts'],rows('''SELECT a.alert_id,a.vital_type_id,t.vital_name,a.severity,a.status,a.triggered_at,a.last_triggered_at FROM alert a JOIN vital_type t USING(vital_type_id) WHERE a.patient_id=%s AND a.status<>'RESOLVED' ORDER BY a.last_triggered_at DESC,a.alert_id DESC LIMIT %s''',(ident,limit)),'patient alerts')
-            eq(body['open_followups'],rows('''SELECT followup_id,followup_type,description,assigned_at,due_at,status,(due_at<now()) AS is_overdue FROM follow_up WHERE patient_id=%s AND status='OPEN' ORDER BY due_at,followup_id LIMIT %s''',(ident,limit)),'patient followups')
+            stored_followups=rows('''SELECT followup_id,followup_type,description,assigned_at,due_at,status,(due_at<now()) AS is_overdue FROM follow_up WHERE patient_id=%s AND status='OPEN' ORDER BY due_at,followup_id LIMIT %s''',(ident,limit))
+            from backend.services.patient_messages import describe_demo_follow_up
+            eq(body['open_followups'],[describe_demo_follow_up(row) for row in stored_followups],'patient followups')
             eq(body['recent_readings'],rows('''SELECT v.reading_id,v.vital_type_id,t.vital_name,t.canonical_unit,v.numeric_value,b.systolic,b.diastolic,v.recorded_at,v.source,v.quality_status,sa.total_steps,ss.duration_minutes FROM vital_reading v JOIN vital_type t USING(vital_type_id) LEFT JOIN blood_pressure_detail b ON b.reading_id=v.reading_id LEFT JOIN step_aggregate sa ON sa.reading_id=v.reading_id LEFT JOIN sleep_session ss ON ss.reading_id=v.reading_id WHERE v.patient_id=%s ORDER BY v.recorded_at DESC,v.reading_id DESC LIMIT %s''',(ident,limit)),'recent readings and details')
             all_open=rows("SELECT due_at<CURRENT_TIMESTAMP AS overdue FROM follow_up WHERE patient_id=%s AND status='OPEN'",(ident,))
             eq(body['followup_summary'],dict(open_count=len(all_open),overdue_count=sum(r['overdue'] for r in all_open)),'patient followup counts')
             notification_check(body['notifications'],'patient',ident,limit)
             return body
 
-        def clinician_check(ident,headers,limit=5,start=None,end=None):
-            params={'limit':limit}
+        def clinician_check(ident,headers,limit=5,start=None,end=None,trend_patient=None,trend_window='7d'):
+            params={'limit':limit,'trend_window':trend_window}
+            if trend_patient is not None:
+                params['trend_patient_id'] = trend_patient
             if start is not None:
                 params.update(adherence_from=start.isoformat(),adherence_to=end.isoformat())
             body=api(client,C,headers,params=params)
@@ -205,42 +212,34 @@ def main():
             completed,missed=counts.get('COMPLETED',0),counts.get('MISSED',0)
             evaluated=completed+missed
             eq(body['monitoring_adherence'],dict(from_date=start,to_date=end,completed=completed,missed=missed,pending_due=counts.get('PENDING',0),evaluated=evaluated,percentage=round(100*completed/evaluated,2) if evaluated else None),'overall occurrence-weighted adherence and null handling')
-            for key,vtid,window in (('spo2',3,timedelta(hours=6)),('blood_pressure',1,timedelta(days=7))):
+            eq(body['trend_window'],trend_window,'requested trend window')
+            eq(sorted(r['patient_id'] for r in body['trend_patients']), sorted(assigned), 'trend patient options')
+            selected=body['trend_patient_id']
+            if not assigned:
+                eq(selected,None,'empty trend selection')
+                eq(body['monitoring_trends'],{'spo2':None,'blood_pressure':None},'empty trend data')
+                return body
+            require(selected in assigned,'trend patient must be assigned')
+            if trend_patient is not None:
+                eq(selected,trend_patient,'explicit trend selection')
+            window={'24h':timedelta(days=1),'7d':timedelta(days=7),'30d':timedelta(days=30)}[trend_window]
+            for key,vtid in (('spo2',3),('blood_pressure',1)):
                 trend=body['monitoring_trends'][key]
-                anchor=None
-                # Walk the independently sorted alert list, then inspect each eligible evidence set.
-                for a in alerts:
-                    if a['vital_type_id']!=vtid: continue
-                    anchor=one("""SELECT e.rule_id,v.reading_id AS anchor_reading_id,v.recorded_at AS anchor_at
-                        FROM alert_evidence e JOIN vital_reading v USING(reading_id)
-                        WHERE e.alert_id=%s AND v.patient_id=%s AND v.vital_type_id=%s AND v.quality_status='VALID' AND v.recorded_at<=now()
-                        ORDER BY e.evaluated_at DESC,e.evidence_id DESC LIMIT 1""",(a['alert_id'],a['patient_id'],vtid))
-                    if anchor:
-                        anchor.update(alert_id=a['alert_id'],patient_id=a['patient_id'])
-                        anchor.update(one('SELECT rule_type,measured_component,low_limit,high_limit FROM alert_rule WHERE rule_id=%s',(anchor['rule_id'],)))
-                        break
-                selection='ALERT_EVIDENCE'
-                if anchor is None:
-                    selection='LATEST_ASSIGNED_READING'
-                    anchor=one("""SELECT v.patient_id,v.reading_id AS anchor_reading_id,v.recorded_at AS anchor_at
-                        FROM vital_reading v JOIN patient p USING(patient_id) WHERE p.clinician_id=%s
-                        AND v.vital_type_id=%s AND v.quality_status='VALID' AND v.recorded_at<=now()
-                        ORDER BY v.recorded_at DESC,v.reading_id DESC LIMIT 1""",(ident,vtid))
-                    if anchor:
-                        anchor.update(alert_id=None,rule_id=None,rule_type=None,measured_component=None,low_limit=None,high_limit=None)
-                if anchor is None:
-                    eq(trend,None,key+' no eligible readings')
-                    continue
-                require(anchor['patient_id'] in assigned,'trend patient is not assigned')
-                patient=assigned[anchor['patient_id']]
-                anchor['patient_name']=patient['first_name']+' '+patient['last_name']
-                end_at=anchor['anchor_at']; start_at=end_at-window
+                end_at=datetime.fromisoformat(trend['to_at'])
+                start_at=datetime.fromisoformat(trend['from_at'])
+                require(end_at-start_at==window,'incorrect rolling UTC window')
+                eq(trend['patient_id'],selected,'same patient in both charts')
+                eq(trend['alert_id'],None,'trends are independent of alert evidence')
                 points=rows("""SELECT v.reading_id,v.recorded_at,v.numeric_value,b.systolic,b.diastolic
                     FROM vital_reading v LEFT JOIN blood_pressure_detail b USING(reading_id) WHERE v.patient_id=%s AND v.vital_type_id=%s
-                    AND v.quality_status='VALID' AND v.recorded_at BETWEEN %s AND %s ORDER BY v.recorded_at,v.reading_id""",(anchor['patient_id'],vtid,start_at,end_at))
-                catalog=one('SELECT vital_type_id,vital_name,canonical_unit FROM vital_type WHERE vital_type_id=%s',(vtid,))
-                eq(trend,dict(**anchor,**catalog,selection=selection,from_at=start_at,to_at=end_at,
-                    thresholds_are_current_rule_config=anchor['rule_id'] is not None,truncated=len(points)>200,readings=points[-200:]),key+' trend anchor, evidence, timestamps, thresholds, all values and ordering')
+                    AND v.quality_status='VALID' AND v.recorded_at BETWEEN %s AND %s ORDER BY v.recorded_at,v.reading_id""",(selected,vtid,start_at,end_at))
+                eq(trend['readings'],points[-200:],key+' valid readings, components and order')
+                eq(trend['truncated'],len(points)>200,key+' truncation')
+                latest=scalar("""SELECT max(recorded_at) FROM vital_reading WHERE patient_id=%s AND vital_type_id=%s
+                    AND quality_status='VALID' AND recorded_at<=%s""",(selected,vtid,end_at))
+                eq(trend['last_reading_at'],latest,key+' last available valid reading')
+                catalog=one('SELECT vital_name,canonical_unit FROM vital_type WHERE vital_type_id=%s',(vtid,))
+                eq({key:trend[key] for key in catalog},catalog,'trend catalog')
             return body
 
         # Independently check database-level RLS, not merely endpoint WHERE clauses.
@@ -377,25 +376,29 @@ def main():
                     require(b['summary']['total_patients']==2 and b['summary']['patients_with_current_plan']==2,'Wrong isolated counts')
                     ad=b['monitoring_adherence']
                     require((ad['completed'],ad['missed'],ad['pending_due'],ad['percentage'])==(2,2,1,50.0),'Adherence must be occurrence-weighted; pending excluded')
-                    for key,expected in (('spo2',spo),('blood_pressure',bp)):
-                        trend=b['monitoring_trends'][key]
-                        require(trend['selection']=='LATEST_ASSIGNED_READING' and trend['alert_id'] is None and trend['anchor_reading_id']==expected,'Fallback must use valid assigned readings without invented alert')
-                    # New threshold alert and evidence: graph should switch to alert anchor.
+                    require(b['trend_patient_id']==p1,'Default tie must use the lower patient ID')
+                    require(b['monitoring_trends']['spo2']['anchor_reading_id']==spo,'Default SpO2 reading missing')
+                    b=clinician_check(fixture_cid,{},trend_patient=p2)
+                    require(b['monitoring_trends']['blood_pressure']['anchor_reading_id']==bp,'Selected BP reading missing')
+                    require(not b['monitoring_trends']['spo2']['readings'],'Selected patient must not show another patient’s SpO2')
                     plan_id=scalar('SELECT plan_id FROM monitoring_plan WHERE patient_id=%s',(p1,))
                     rule_id=scalar("""INSERT INTO alert_rule(plan_id,vital_type_id,rule_type,low_limit,severity)
                         VALUES (%s,3,'THRESHOLD',97,'HIGH') RETURNING rule_id""",(plan_id,))
                     alert_id=scalar("""INSERT INTO alert(patient_id,vital_type_id,primary_rule_id,clinician_id,severity,triggered_at,last_triggered_at)
                         VALUES (%s,3,%s,%s,'HIGH',%s,%s) RETURNING alert_id""",(p1,rule_id,fixture_cid,t,t))
-                    # An alert without evidence remains listed but cannot anchor a graph.
-                    b=clinician_check(fixture_cid,{})
-                    require(b['priority_attention'][0]['evidence_id'] is None and b['monitoring_trends']['spo2']['selection']=='LATEST_ASSIGNED_READING','No-evidence alert handling')
+                    b=clinician_check(fixture_cid,{},trend_patient=p1)
+                    require(b['priority_attention'][0]['evidence_id'] is None,'No-evidence alert handling')
+                    historical_spo=scalar("""INSERT INTO vital_reading
+                        (patient_id,vital_type_id,numeric_value,recorded_at,received_at,source)
+                        VALUES (%s,3,96,%s,now(),'MANUAL') RETURNING reading_id""",(p1,t-timedelta(days=60)))
                     db.execute("""INSERT INTO alert_evidence(alert_id,reading_id,rule_id,evidence_type,observed_value,evaluated_at)
-                        VALUES (%s,%s,%s,'THRESHOLD',96,%s)""",(alert_id,spo,rule_id,t))
-                    b=clinician_check(fixture_cid,{})
-                    require(b['monitoring_trends']['spo2']['alert_id']==alert_id and b['monitoring_trends']['spo2']['selection']=='ALERT_EVIDENCE','Alert evidence anchor missing')
-                    require(b['priority_attention'][0]['observed_value']==96,'Evidence observed value missing')
+                        VALUES (%s,%s,%s,'THRESHOLD',96,%s)""",(alert_id,historical_spo,rule_id,t))
+                    b=clinician_check(fixture_cid,{},trend_patient=p1)
+                    trend=b['monitoring_trends']['spo2']
+                    require(trend['anchor_reading_id']==spo and trend['low_limit']==97,'Recent reading and current threshold required')
+                    require(b['priority_attention'][0]['reading_id']==historical_spo,'Historical evidence must remain in priority attention')
             require(scalar('SELECT count(*) FROM clinician WHERE clinician_id=%s',(fixture_cid,))==0,'Fixture clinician was not rolled back')
-        run('rollback fixture: empty dashboards, assigned-patient isolation, weighted adherence, pending exclusions, valid trend fallback, no-evidence and alert-evidence trend',isolated_dashboard_fixture)
+        run('rollback fixture: empty dashboards, assigned-patient isolation, weighted adherence, pending exclusions, current trends and separate historical alert evidence',isolated_dashboard_fixture)
 
         plan=one("SELECT plan_id,start_date,end_date,status FROM monitoring_plan WHERE patient_id=%s AND status='ACTIVE'",(pid,))
         require(plan is not None,'Patient 1 needs a stored ACTIVE plan for fixture tests')

@@ -321,6 +321,10 @@ function DeviceCard({ device, selected, onSelect }) {
   const statusClass =
     STATUS_CLASSES[device.current_status] ||
     'vp-device-status-disconnected';
+  const lastSync = device.last_sync_at ? Date.parse(device.last_sync_at) : NaN;
+  const syncOverdue = ['CONNECTED', 'LOW_BATTERY'].includes(device.current_status) &&
+    device.sync_timeout_minutes > 0 &&
+    Date.now() - lastSync > device.sync_timeout_minutes * 60_000;
 
   return (
     <button
@@ -355,6 +359,7 @@ function DeviceCard({ device, selected, onSelect }) {
 
         <div className="vp-device-meta">
           Last sync: {formatDateTime(device.last_sync_at)}
+          {syncOverdue && ' · Sync overdue'}
 
           {' · '}
 

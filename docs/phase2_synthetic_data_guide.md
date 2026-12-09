@@ -38,12 +38,12 @@ The script creates a fresh database, applies the schema, generates and loads the
 | Reading detail rows (BP / steps / sleep) | 106,020 / 53,010 / 44,175 |
 | Reading contexts | 945,345 |
 | Scheduled reading occurrences | 1,236,900 |
-| Alert rules / alerts / evidence | 7,200 / 3,000 / 4,800 |
-| Alert status history | 6,720 |
-| Reviews / notes / follow-ups | 1,200 / 900 / 1,200 |
-| Notifications | 12,600 |
+| Alert rules / alerts / evidence | 7,200 rules. Alerts and evidence depend on qualifying readings. |
+| Alert status history | Depends on generated alerts. |
+| Reviews / notes / follow-ups | Up to 1,200 / 900 / 1,200 |
+| Notifications | Depends on generated alerts, follow-ups and linked pending occurrences. |
 
-These are configured expected counts. The validation SQL must pass in the user's database before reporting the data load as complete.
+The core dataset uses configured counts. The clinical seed keeps the existing caps and generates clinical events from qualifying evidence and scheduled occurrences. See [the synthetic-data review](patient_portal_review.md).
 
 ## Connect and inspect
 

@@ -185,142 +185,87 @@ function Field({ label, children }) {
   );
 }
 
-function RecentSpO2({ readings, loading, error }) {
-  const data = [...readings]
-    .reverse()
-    .filter((reading) =>
-      reading.numeric_value !== null &&
-      reading.numeric_value !== undefined &&
-      Number.isFinite(Number(reading.numeric_value))
-    );
-
-  const values = data.map((reading) =>
-    Number(reading.numeric_value)
-  );
-
-  const lower = Math.max(0, Math.min(90, ...values) - 2);
-  const upper = 100;
-  const plotLeft = 94, plotRight = 650, plotTop = 32, plotHeight = 186;
-
-  const points = data.map((reading, index) => ({
-    x: data.length === 1
-      ? (plotLeft + plotRight) / 2
-      : plotLeft + (index / (data.length - 1)) * (plotRight - plotLeft),
-    y: plotTop + (
-      (upper - Number(reading.numeric_value)) /
-      (upper - lower)
-    ) * plotHeight,
-    reading,
-  }));
-
-  const ticks = Array.from(
-    { length: 5 },
-    (_, index) => upper - index * (upper - lower) / 4
-  );
+function RecentReadings({ vital, readings, loading, error }) {
+  const name = vital?.vital_name || 'selected measurement';
+  const unit = vital?.canonical_unit;
+  const fields = {
+    1: [['Systolic', 'systolic'], ['Diastolic', 'diastolic']],
+    8: [['Steps', 'total_steps']],
+    9: [['Sleep duration', 'duration_minutes']],
+  }[vital?.vital_type_id] || [[name, 'numeric_value']];
+  const colors = ['#1F5F5B', '#64748b'];
+  const numeric = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+  const data = [...readings].reverse();
+  const values = data.flatMap(reading => fields.map(([, key]) => numeric(reading[key]))).filter(value => value !== null);
+  const padding = Math.max(1, (Math.max(...values) - Math.min(...values)) / 10);
+  const low = Math.max(0, Math.min(...values) - padding);
+  const high = Math.max(...values) + padding;
+  const dateLabel = reading => reading.activity_date ||
+    new Date(reading.sleep_end || reading.recorded_at).toLocaleDateString(undefined, {
+      month: 'short', day: 'numeric',
+    });
 
   return (
     <section className="vp-panel vp-section">
       <div className="vp-panel-head">
-        <h2>Your recent SpO₂ readings</h2>
-        <span className="vp-pill">Last 5 readings</span>
+        <h2>Your recent {name} readings</h2>
+        <span className="vp-pill">Last 5 valid readings</span>
       </div>
-
-      {loading ? (
-        <p>Loading recent readings...</p>
-      ) : error ? (
-        <p role="alert">{error}</p>
-      ) : data.length === 0 ? (
-        <p>No SpO₂ readings available yet.</p>
-      ) : (
-        <>
-          <div className="vp-chart">
-            <svg
-              viewBox="0 0 680 256"
-              role="img"
-              aria-label="Recent oxygen saturation readings"
-            >
-              {ticks.map((tick, index) => {
-                const y = plotTop + index * plotHeight / 4;
-
-                return (
-                  <g key={index}>
-                    <line
-                      x1={plotLeft}
-                      x2={plotRight}
-                      y1={y}
-                      y2={y}
-                      stroke="#DDE6E2"
-                    />
-                    <text
-                      x="56"
-                      y={y + 4}
-                      textAnchor="end"
-                      fontSize="12"
-                      fill="currentColor"
-                    >
-                      {tick.toFixed(1)}%
-                    </text>
-                  </g>
-                );
-              })}
-
-              <polyline
-                points={points.map(
-                  (point) => `${point.x},${point.y}`
-                ).join(' ')}
-                fill="none"
-                stroke="#1F5F5B"
-                strokeWidth="3"
-              />
-
-              {points.map(({ x, y, reading }) => (
-                <g key={reading.reading_id}>
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r="4.5"
-                    fill="#1F5F5B"
-                  >
-                    <title>
-                      {reading.numeric_value}% — {
-                        new Date(reading.recorded_at).toLocaleString()
-                      }
-                    </title>
-                  </circle>
-
-                  <text
-                    x={x}
-                    y={y - 10}
-                    textAnchor="middle"
-                    fontSize="12"
-                    fill="currentColor"
-                  >
-                    {reading.numeric_value}%
-                  </text>
-
-                  <text
-                    x={x}
-                    y={plotTop + plotHeight + 20}
-                    textAnchor="middle"
-                    fontSize="11"
-                    fill="currentColor"
-                  >
-                    {new Date(reading.recorded_at)
-                      .toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                  </text>
-                </g>
-              ))}
-            </svg>
-          </div>
-
-          <p className="vp-sub">
-            Showing your latest recorded oxygen saturation measurements.
-          </p>
-        </>
-      )}
+      {loading ? <p role="status">Loading recent readings…</p>
+        : error ? <p role="alert">{error}</p>
+        : data.length === 0 ? <p>No valid {name} readings available yet.</p>
+        : (
+          <>
+            {values.length > 0 && (
+              <div className="vp-chart">
+                <svg viewBox="0 0 680 248" role="img" aria-label={`Recent ${name} readings in ${unit}`}>
+                  {[0, 1, 2, 3, 4].map(index => {
+                    const y = 24 + index * 44;
+                    const tick = high - index * (high - low) / 4;
+                    return (
+                      <g key={index}>
+                        <line x1="94" x2="650" y1={y} y2={y} stroke="#DDE6E2" />
+                        <text x="86" y={y + 4} textAnchor="end" fontSize="12" fill="currentColor">
+                          {Number(tick.toFixed(2))} {unit}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {data.map((reading, index) => {
+                    const x = data.length === 1 ? 372 : 114 + index * 516 / (data.length - 1);
+                    return (
+                      <g key={reading.reading_id}>
+                        {fields.map(([label, key], series) => {
+                          const value = numeric(reading[key]);
+                          if (value === null) return null;
+                          const y = 24 + (high - value) * 176 / (high - low);
+                          return (
+                            <circle key={key} cx={x} cy={y} r="5" fill={colors[series]}>
+                              <title>{label}: {value} {unit} · {new Date(reading.recorded_at).toLocaleString()}</title>
+                            </circle>
+                          );
+                        })}
+                        <text x={x} y="226" textAnchor="middle" fontSize="11" fill="currentColor">{dateLabel(reading)}</text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
+            {fields.length > 1 && (
+              <p className="vp-sub">
+                {fields.map(([label], index) => (
+                  <span key={label} style={{ color: colors[index] }}>● {label}　</span>
+                ))}
+              </p>
+            )}
+            {data.filter(reading => reading.raw_value).map(reading => (
+              <p className="vp-sub" key={reading.reading_id}>
+                {dateLabel(reading)} · Device reported {reading.raw_value}
+              </p>
+            ))}
+          </>
+        )}
     </section>
   );
 }
@@ -329,19 +274,19 @@ export default function VitalEntry({ token, onViewHistory }) {
   const [form, setForm] = useState(initialForm);
   const [vitalTypes, setVitalTypes] = useState([]);
   const [devices, setDevices] = useState([]);
-  const [recentReadings, setRecentReadings] = useState([]);
+  const [recent, setRecent] = useState(null);
 
   const [loading, setLoading] = useState(true);
-  const [recentLoading, setRecentLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [loadError, setLoadError] = useState('');
-  const [recentError, setRecentError] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
   const vitalTypeId = Number(form.vitalTypeId);
+  const currentRecent = recent?.vitalTypeId === vitalTypeId && recent.token === token &&
+    recent.refreshKey === refreshKey ? recent : null;
 
   const selectedVital = vitalTypes.find(
     (vital) => Number(vital.vital_type_id) === vitalTypeId
@@ -387,30 +332,23 @@ export default function VitalEntry({ token, onViewHistory }) {
   }, [token]);
 
   useEffect(() => {
-    let active = true;
-
-    setRecentLoading(true);
-    setRecentError('');
-    setRecentReadings([]);
+    const controller = new AbortController();
+    const request = { token, vitalTypeId, refreshKey };
 
     patientApi.vitalHistory(token, {
-      vital_type_id: 3,
+      vital_type_id: vitalTypeId,
       limit: 5,
-    })
-      .then((result) => {
-        if (active) setRecentReadings(result.items || []);
+      valid_only: true,
+    }, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) setRecent({ ...request, readings: result.items || [] });
       })
-      .catch((err) => {
-        if (active) setRecentError(err.message);
-      })
-      .finally(() => {
-        if (active) setRecentLoading(false);
+      .catch(err => {
+        if (!controller.signal.aborted) setRecent({ ...request, error: err.message });
       });
 
-    return () => {
-      active = false;
-    };
-  }, [token, refreshKey]);
+    return () => controller.abort();
+  }, [token, vitalTypeId, refreshKey]);
 
   function updateField(name, value) {
     setForm((previous) => ({
@@ -475,10 +413,9 @@ export default function VitalEntry({ token, onViewHistory }) {
         result.message || 'Vital reading saved successfully.'
       );
 
-      setForm({
-        ...initialForm(),
-        vitalTypeId: form.vitalTypeId,
-      });
+      setForm(current => current.vitalTypeId === form.vitalTypeId
+        ? { ...initialForm(), vitalTypeId: current.vitalTypeId }
+        : current);
 
       setRefreshKey((previous) => previous + 1);
 
@@ -841,10 +778,11 @@ export default function VitalEntry({ token, onViewHistory }) {
         </section>
       </div>
 
-      <RecentSpO2
-        readings={recentReadings}
-        loading={recentLoading}
-        error={recentError}
+      <RecentReadings
+        vital={selectedVital}
+        readings={currentRecent?.readings || []}
+        loading={!currentRecent || loading}
+        error={currentRecent?.error}
       />
 
     </main>
