@@ -1919,3 +1919,218 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Patient record expandable sections */
+
+.pr-expandable-section {
+  width: 100%;
+  min-width: 0;
+  background: #ffffff;
+  border: 1px solid #dce7e5;
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.pr-expandable-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 20px;
+  border: 0;
+  background: #ffffff;
+  color: #1f5f5b;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.pr-expandable-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pr-expandable-toggle:hover {
+  background: #f3f8f7;
+}
+
+.pr-expandable-toggle:focus-visible {
+  outline: 2px solid #1f5f5b;
+  outline-offset: -3px;
+}
+
+.pr-expandable-toggle svg {
+  flex-shrink: 0;
+}
+
+.pr-expandable-content {
+  min-width: 0;
+  padding: 16px;
+  border-top: 1px solid #dce7e5;
+}
+
+.pr-expandable-content[hidden] {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .pr-expandable-toggle {
+    padding: 16px;
+    font-size: 16px;
+  }
+
+  .pr-expandable-content {
+    padding: 10px;
+  }
+}
+/* Patient record expandable sections */
+
+.pr-expandable-section {
+  width: 100%;
+  min-width: 0;
+  background: #ffffff;
+  border: 1px solid #dce7e5;
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.pr-expandable-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 20px;
+  border: 0;
+  background: #ffffff;
+  color: #1f5f5b;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.pr-expandable-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pr-expandable-toggle:hover {
+  background: #f3f8f7;
+}
+
+.pr-expandable-toggle:focus-visible {
+  outline: 2px solid #1f5f5b;
+  outline-offset: -3px;
+}
+
+.pr-expandable-toggle svg {
+  flex-shrink: 0;
+}
+
+.pr-expandable-content {
+  min-width: 0;
+  padding: 16px;
+  border-top: 1px solid #dce7e5;
+}
+
+.pr-expandable-content[hidden] {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .pr-expandable-toggle {
+    padding: 16px;
+    font-size: 16px;
+  }
+
+  .pr-expandable-content {
+    padding: 10px;
+  }
+}
+/* Compact patient record layout */
+
+.pr-page {
+  gap: 12px;
+}
+
+.pr-page .cp-page-heading {
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.pr-page .pr-profile {
+  padding: 16px 20px;
+  margin-bottom: 0;
+}
+
+.pr-page .pr-profile-header {
+  gap: 14px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+
+.pr-page .pr-avatar {
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+}
+
+.pr-page .pr-profile-header h2 {
+  font-size: 24px;
+  margin: 0 0 4px;
+}
+
+.pr-page .pr-profile-header p {
+  margin: 0;
+}
+
+.pr-page .pr-profile-grid {
+  gap: 10px;
+  margin-top: 0;
+}
+
+.pr-page .pr-field {
+  padding: 10px 14px;
+  min-height: 0;
+  gap: 5px;
+}
+
+.pr-page .pr-field span {
+  font-size: 13px;
+}
+
+.pr-page .pr-field strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* Compact accordion headings */
+
+.pr-page .pr-expandable-section {
+  margin: 0;
+  border-radius: 12px;
+}
+
+.pr-page .pr-expandable-toggle {
+  padding: 14px 18px;
+  min-height: 52px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pr-page .pr-expandable-title {
+  gap: 12px;
+}
+
+.pr-page .pr-expandable-content {
+  padding: 12px;
+}
