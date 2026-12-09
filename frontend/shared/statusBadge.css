@@ -1,0 +1,17 @@
+.vn-status-badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e3ebf7;
+  color: #233e65;
+  font-size: .875em;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.vn-status-badge[data-tone='positive'] { background: #dcf4e6; color: #14553b; }
+.vn-status-badge[data-tone='low'] { background: #edf0f2; color: #3c4c57; }
+.vn-status-badge[data-tone='warning'] { background: #fff0c7; color: #754000; }
+.vn-status-badge[data-tone='urgent'] { background: #fde3e3; color: #841e29; }

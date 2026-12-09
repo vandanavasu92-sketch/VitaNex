@@ -361,12 +361,14 @@ def get_assigned_patient(
                 # RLS prevents access to unassigned patients.
                 cur.execute(
                     """
-                    SELECT patient_id, first_name, last_name,
-                           email, clinician_id,
-                           date_of_birth, phone,
-                           account_status, created_at
-                    FROM public.patient
-                    WHERE patient_id = %s
+                    SELECT p.patient_id, p.first_name, p.last_name,
+                           p.email, p.clinician_id,
+                           p.date_of_birth, p.phone,
+                           p.account_status, p.created_at,
+                           c.first_name || ' ' || c.last_name AS clinician_name
+                    FROM public.patient p
+                    LEFT JOIN public.clinician c ON c.clinician_id = p.clinician_id
+                    WHERE p.patient_id = %s
                     """,
                     (patient_id,),
                 )

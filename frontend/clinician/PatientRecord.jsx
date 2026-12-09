@@ -561,8 +561,8 @@ export default function PatientRecord({ token, patientId }) {
               />
 
               <RecordField
-                label="Assigned clinician ID"
-                value={patient.clinician_id}
+                label="Assigned clinician"
+                value={referenceLabel(patient.clinician_id, patient.clinician_name, 'Unavailable')}
               />
 
               <RecordField

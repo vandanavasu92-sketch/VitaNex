@@ -523,8 +523,8 @@ class ClinicianMonitoringAccessTests(unittest.TestCase):
         self.assert_monitoring_query(
             cursor,
             "monitoring_plan",
-            "WHERE patient_id = %s",
-            "ORDER BY start_date DESC, plan_id DESC",
+            "WHERE p.patient_id = %s",
+            "ORDER BY p.start_date DESC, p.plan_id DESC",
         )
 
     def test_unassigned_patient_history_denied(self):

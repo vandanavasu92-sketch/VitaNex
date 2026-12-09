@@ -18,7 +18,10 @@ def run(s):
             for token in (None,'invalid',wrong): s.call('GET',path,token,401)
         s.call('GET','/patients/me/dashboard',expired,401)
         s.call('GET',f'/clinicians/patients/{s.p1}',s.other_ct,404)
-        require(s.call('GET',f'/clinicians/patients/{s.p1}',s.ct)['patient_id']==s.p1,'Assigned patient mismatch')
+        assigned = s.call('GET', f'/clinicians/patients/{s.p1}', s.ct)
+        name = s.one("SELECT first_name || ' ' || last_name AS name FROM clinician WHERE clinician_id=%s", (s.cid,))['name']
+        require(assigned['patient_id'] == s.p1 and assigned['clinician_id'] == s.cid
+                and assigned['clinician_name'] == name, 'Assigned patient or clinician mismatch')
         s.call('GET','/clinicians/me/dashboard',s.ct)
         s.call('GET','/vitals/types',s.pt1)
     s.step('P4-02 authentication, role isolation and clinician access',security)

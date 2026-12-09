@@ -48,8 +48,13 @@ test('patient notifications use browser time and My Plan displays authorized pla
       plan_id: 22, plan_name: 'Remote monitoring', status: 'ACTIVE', effective_status: 'ACTIVE',
       assigned_clinician_id: 7, assigned_clinician_name: 'Fixture Clinician', start_date: '2026-01-01', end_date: '2031-01-01',
     };
-    const schedule = { plan_id: 22, vital_type_id: 2, vital_name: 'Heart Rate', frequency_type: 'DAILY', scheduled_time: '17:00:00', expected_source: 'MANUAL', schedule_status: 'ACTIVE' };
+    const schedule = { plan_id: 22, vital_type_id: 2, vital_name: 'Heart Rate', frequency_type: 'DAILY', scheduled_time: '17:00:00', expected_source: 'DEVICE', device_id: 8, device_name: 'Fixture watch', schedule_status: 'ACTIVE' };
     let actualOccurrence = false;
+    const linked = {
+      notification_id: 3, title: 'Upcoming reading reminder', message: 'UTC fallback', notification_type: 'UPCOMING_READING',
+      context: { kind: 'reading', label: 'Heart Rate', at: instant, original_message: 'Use your care team’s instructions.' },
+      status: 'SENT', sent_at: instant, priority: 'LOW',
+    };
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
@@ -58,14 +63,16 @@ test('patient notifications use browser time and My Plan displays authorized pla
         '/api/patients/me': { patient_id: 1, account_status: 'ACTIVE', first_name: 'Fixture' },
         '/api/notifications': [
           { notification_id: 1, title: 'Follow-up', message: 'UTC fallback', notification_type: 'FOLLOWUP_DUE',
-            context: { kind: 'followup', type: 'REMEASURE', label: 'Repeat measurement', at: instant }, status: 'SENT', sent_at: instant },
+            context: { kind: 'followup', type: 'REMEASURE', label: 'Repeat measurement', at: instant }, status: 'SENT', sent_at: instant, priority: 'HIGH' },
           { notification_id: 2, title: 'Legacy reminder', message: 'Original reminder', notification_type: 'UPCOMING_READING',
-            status: 'SENT', sent_at: instant },
+            status: 'SENT', sent_at: instant, priority: 'NORMAL' },
+          linked,
+          { ...linked, notification_id: 4, context: { kind: 'reading', label: 'SpO₂', at: instant } },
         ],
         '/api/patients/me/monitoring-plan': plan,
         '/api/patients/me/monitoring-schedules': [schedule, { ...schedule, scheduled_time: '19:00:00' }],
         '/api/patients/me/dashboard': {
-          patient: { first_name: 'Fixture' }, notifications: { unread_count: 2, recent: [] },
+          patient: { first_name: 'Fixture' }, notifications: { unread_count: 4, recent: [linked] },
           monitoring_plan: plan, monitoring_schedules: [schedule],
           next_scheduled_reading: actualOccurrence ? { ...schedule, occurrence_id: 3, due_at: instant } : null,
           latest_vitals: [], recent_readings: [], open_followups: [], followup_summary: { open_count: 0 },
@@ -77,15 +84,39 @@ test('patient notifications use browser time and My Plan displays authorized pla
     await expect(page.getByText(/Repeat Measurement\. Due .*10:22 AM/)).toBeVisible();
     await expect(page.getByText('Original reminder')).toBeVisible();
     await expect(page.getByText('UTC fallback')).toHaveCount(0);
+    await expect(page.getByText('Follow-up due', { exact: true })).toBeVisible();
+    await expect(page.getByText('Priority: High')).toHaveAttribute('data-tone', 'warning');
+    await expect(page.getByText('Priority: Normal')).toHaveAttribute('data-tone', 'neutral');
+    await expect(page.getByText('Priority: Low')).toHaveCount(2);
+    await expect(page.getByText(/Heart Rate measurement scheduled for .*10:22 AM.*Use your care team/)).toBeVisible();
+    await expect(page.getByText(/SpO₂ measurement scheduled for .*10:22 AM/)).toBeVisible();
 
     await page.goto(`${origin}/patient/monitoring-plan`);
     const overview = page.getByRole('region', { name: 'Remote monitoring' });
     await expect(overview.getByText('Fixture Clinician (#7)')).toBeVisible();
-    await expect(overview.getByText('Active', { exact: true })).toBeVisible();
+    await expect(overview.getByText('Active', { exact: true })).toHaveAttribute('data-tone', 'positive');
+    await expect(overview.getByText('Jan 1, 2026', { exact: true })).toBeVisible();
+    await expect(overview.getByText('Jan 1, 2031', { exact: true })).toBeVisible();
+    await expect(page.getByText('Fixture watch (#8)')).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Schedule (UTC)' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Next check (UTC)' })).toBeVisible();
+    const countColumns = () => overview.locator('dl').evaluate(element =>
+      getComputedStyle(element).gridTemplateColumns.split(' ').length);
+    expect(await countColumns()).toBe(2);
+    expect(await overview.locator('dd').first().evaluate(element => getComputedStyle(element).marginInlineStart))
+      .toBe('0px');
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await countColumns()).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    plan.effective_status = 'EXPIRED';
+    await page.reload();
+    await expect(overview.getByText('Expired', { exact: true })).toHaveAttribute('data-tone', 'warning');
+    plan.effective_status = 'ACTIVE';
     await expect(overview.getByText('1', { exact: true })).toBeVisible();
     await expect(page.getByText('Next checks are calculated from your plan in UTC.')).toBeVisible();
     await page.goto(`${origin}/patient/dashboard`);
     await expect(page.getByText('Next measurement (calculated from your schedule)')).toBeVisible();
+    await expect(page.getByText(/Heart Rate measurement scheduled for .*10:22 AM/)).toBeVisible();
     actualOccurrence = true;
     await page.reload();
     await expect(page.getByText('Next scheduled reading', { exact: true })).toBeVisible();
@@ -193,6 +224,71 @@ test('schedule forms filter devices and the assigned patient directory keeps ord
     await expect(device.getByRole('option')).toHaveText(['Select device', 'Fixture watch (#20)']);
     await source.selectOption('MANUAL');
     await expect(device).toHaveCount(0);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
+test('clinician reminder times are UTC and both device views mark overdue synchronization', async () => {
+  const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, proxy: {} } });
+  let browser;
+  try {
+    await server.listen();
+    const origin = server.resolvedUrls.local[0].replace(/\/$/, '');
+    browser = await chromium.launch();
+    const device = {
+      device_id: 8, device_name: 'Fixture watch', device_type: 'SMARTWATCH', device_identifier: 'fixture-watch',
+      current_status: 'CONNECTED', sync_timeout_minutes: 60, last_sync_at: '2020-01-01T15:22:00Z',
+    };
+    const reminders = [
+      { notification_id: 1, title: 'Upcoming reading reminder', notification_type: 'UPCOMING_READING',
+        context: { kind: 'reading', label: 'Heart Rate', at: instant }, priority: 'LOW', status: 'SENT', sent_at: instant },
+      { notification_id: 2, title: 'Follow-up assigned', notification_type: 'FOLLOWUP_DUE',
+        priority: 'HIGH', status: 'READ', sent_at: instant, read_at: instant, message: 'Follow-up text' },
+    ];
+    for (const role of ['CLINICIAN', 'PATIENT']) {
+      const page = await browser.newPage({ locale: 'en-US', timezoneId: 'America/New_York' });
+      await page.addInitScript(currentRole => {
+        const claims = btoa(JSON.stringify({ role: currentRole, sub: '1', exp: Date.now() / 1000 + 3600 }));
+        sessionStorage.setItem('vitanex.session.v1', JSON.stringify({
+          role: currentRole, clinician_id: 1, patient_id: 1, access_token: `mock.${claims}.mock`,
+        }));
+      }, role);
+      let clinicianName = 'Fixture Clinician';
+      await page.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (!url.pathname.startsWith('/api/')) return route.continue();
+        const responses = {
+          '/api/clinicians/me': { clinician_id: 1, account_status: 'ACTIVE' },
+          '/api/clinicians/patients/1': { patient_id: 1, first_name: 'Fixture', clinician_id: 7, clinician_name: clinicianName },
+          '/api/patients/me': { patient_id: 1, first_name: 'Fixture', account_status: 'ACTIVE' },
+          '/api/clinicians/patients/1/devices': [device],
+          '/api/patients/me/devices': [device],
+          '/api/notifications': reminders,
+        };
+        return route.fulfill({ json: responses[url.pathname] ?? [] });
+      });
+      if (role === 'CLINICIAN') {
+        await page.goto(`${origin}/clinician/notifications`);
+        await expect(page.getByText(/Heart Rate measurement scheduled for .*3:22:00 PM UTC/)).toBeVisible();
+        await expect(page.getByText('Priority: Low')).toHaveAttribute('data-tone', 'low');
+        await expect(page.getByText(/Follow-up due/)).toBeVisible();
+        await page.goto(`${origin}/clinician/patients/1`);
+        await expect(page.getByText('Assigned clinician', { exact: true })).toBeVisible();
+        await expect(page.getByText('Fixture Clinician (#7)', { exact: true })).toBeVisible();
+        clinicianName = null;
+        await page.reload();
+        await expect(page.getByText('#7', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: /Devices & Status History/ }).click();
+      } else {
+        await page.goto(`${origin}/patient/devices`);
+      }
+      await expect(page.getByText('Sync overdue', { exact: true })).toHaveAttribute('data-tone', 'warning');
+      await expect(page.getByText('Fixture watch', { exact: true })).toBeVisible();
+      await page.close();
+    }
   } finally {
     await browser?.close();
     await server.close();

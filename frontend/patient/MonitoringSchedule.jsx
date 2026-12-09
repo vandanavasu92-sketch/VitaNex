@@ -5,6 +5,19 @@ import './patient.css';
 
 import { DAY_MS, getNextOccurrence, utcMidnight } from '../shared/monitoringSchedule.js';
 import { readableLabel, referenceLabel } from '../shared/clinicalPresentation.js';
+import { PlanStatusBadge } from '../shared/StatusBadge.jsx';
+
+const planDateFormatter = new Intl.DateTimeFormat(undefined, {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+function formatPlanDate(value, fallback) {
+  return value ? planDateFormatter.format(new Date(`${value}T00:00:00Z`)) : fallback;
+}
+
+function PlanField({ label, children }) {
+  return <div className="pd-detail"><dt>{label}</dt><dd>{children}</dd></div>;
+}
 
 const WEEKDAYS = [
   'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
@@ -19,11 +32,11 @@ function formatTime(value) {
 
   if (Number.isNaN(date.getTime())) return '—';
 
-  return date.toLocaleTimeString('en-US', {
+  return `${date.toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
     timeZone: 'UTC',
-  });
+  })} UTC`;
 }
 
 // Group schedules with compatible scheduling rules.
@@ -121,11 +134,7 @@ function formatNextDate(date, now) {
   const difference =
     (utcMidnight(date) - utcMidnight(now)) / DAY_MS;
 
-  const time = date.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  });
+  const time = formatTime(date.toISOString().slice(11, 19));
 
   if (difference === 0) {
     return `Today, ${time}`;
@@ -256,6 +265,7 @@ export default function MonitoringSchedule({ token }) {
   }, [token, retry]);
 
   const groups = groupSchedules(schedules);
+  const planStatus = plan?.effective_status ?? plan?.status;
 
   return (
     <main className="vp-page vp-monitoring-page">
@@ -271,14 +281,14 @@ export default function MonitoringSchedule({ token }) {
       </header>
 
       {!loading && !error && plan && (
-        <section className="vp-panel" aria-labelledby="current-plan-heading">
+        <section className="vp-panel vp-plan-overview" aria-labelledby="current-plan-heading">
           <h2 id="current-plan-heading">{plan.plan_name}</h2>
           <dl className="pd-detail-grid">
-            <div><dt>Status</dt><dd>{readableLabel(plan.effective_status ?? plan.status)}</dd></div>
-            <div><dt>Assigned clinician</dt><dd>{referenceLabel(plan.assigned_clinician_id, plan.assigned_clinician_name, 'Unavailable')}</dd></div>
-            <div><dt>Start date</dt><dd>{plan.start_date ?? 'Unavailable'}</dd></div>
-            <div><dt>End date</dt><dd>{plan.end_date ?? 'No end date'}</dd></div>
-            <div><dt>Scheduled measurement types</dt><dd>{new Set(groups.flatMap(group => group.schedules.map(schedule => schedule.vital_type_id))).size}</dd></div>
+            <PlanField label="Status"><PlanStatusBadge status={planStatus}>{readableLabel(planStatus)}</PlanStatusBadge></PlanField>
+            <PlanField label="Assigned clinician">{referenceLabel(plan.assigned_clinician_id, plan.assigned_clinician_name, 'Unavailable')}</PlanField>
+            <PlanField label="Start date">{formatPlanDate(plan.start_date, 'Unavailable')}</PlanField>
+            <PlanField label="End date">{formatPlanDate(plan.end_date, 'No end date')}</PlanField>
+            <PlanField label="Scheduled measurement types">{new Set(schedules.map(schedule => schedule.vital_type_id)).size}</PlanField>
           </dl>
         </section>
       )}
@@ -339,8 +349,8 @@ export default function MonitoringSchedule({ token }) {
                   <thead>
                     <tr>
                       <th scope="col">Measurement</th>
-                      <th scope="col">Schedule</th>
-                      <th scope="col">Next check</th>
+                      <th scope="col">Schedule (UTC)</th>
+                      <th scope="col">Next check (UTC)</th>
                     </tr>
                   </thead>
 
