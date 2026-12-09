@@ -26,6 +26,9 @@ import './patientVitals.css';
 const PAGE_SIZE = 10;
 const FETCH_SIZE = 100;
 
+const MAX_CHART_GAP_MS =
+  7 * 24 * 60 * 60 * 1000;
+
 function formatLabel(value) {
   if (value == null || value === '') return 'Not provided';
 
@@ -71,6 +74,34 @@ function numericValue(value) {
   const number = Number(value);
 
   return Number.isFinite(number) ? number : null;
+}
+
+function insertChartGaps(points) {
+  const result = [];
+
+  points.forEach((point, index) => {
+    const previous = points[index - 1];
+
+    if (
+      previous &&
+      point.timestamp - previous.timestamp > MAX_CHART_GAP_MS
+    ) {
+      result.push({
+        timestamp:
+          previous.timestamp +
+          (point.timestamp - previous.timestamp) / 2,
+        readingId: null,
+        systolic: null,
+        diastolic: null,
+        value: null,
+        isGap: true,
+      });
+    }
+
+    result.push(point);
+  });
+
+  return result;
 }
 
 function measurementValue(reading) {
@@ -525,6 +556,7 @@ export default function PatientVitals({
         a.readingId - b.readingId
     );
 
+  const plotData = insertChartGaps(chartData);
   const latest = chartData.length
     ? chartData[chartData.length - 1]
     : null;
@@ -726,8 +758,11 @@ export default function PatientVitals({
                 <h3>{selectedVital?.vital_name} Trend</h3>
 
                 <p className="pv-muted">
-                  {chartData.length} valid measurements plotted.
-                  All timestamps are UTC.
+                    {chartData.length} valid measurements plotted.
+                    All timestamps are UTC.
+                    Lines are interrupted when consecutive plotted
+                    measurements are more than seven days apart.
+                    Gaps do not represent zero measurements.
                 </p>
 
                 {chartData.length === 0 ? (
@@ -749,7 +784,7 @@ export default function PatientVitals({
                         height="100%"
                       >
                         <LineChart
-                          data={chartData}
+                          data={plotData}
                           margin={{
                             top: 15,
                             right: 28,

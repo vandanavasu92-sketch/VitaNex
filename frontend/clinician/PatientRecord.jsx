@@ -12,6 +12,8 @@ import {
   Activity,
   Smartphone,
   AlertCircle,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 import { clinicalApi } from '../shared/clinicalApi.js';
@@ -412,7 +414,45 @@ function ClinicalHistory({ token, patientId, refreshKey }) {
     </section>
   );
 }
+function ExpandableSection({ title, icon: Icon, children }) {
+  const [expanded, setExpanded] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const contentId = React.useId();
 
+  function toggle() {
+    if (!expanded) setOpened(true);
+    setExpanded(value => !value);
+  }
+
+  return (
+    <section className="pr-expandable-section">
+      <button
+        type="button"
+        className="pr-expandable-toggle"
+        aria-expanded={expanded}
+        aria-controls={contentId}
+        onClick={toggle}
+      >
+        <span className="pr-expandable-title">
+          <Icon size={22} aria-hidden="true" />
+          <span>{title}</span>
+        </span>
+
+        {expanded
+          ? <ChevronUp size={22} aria-hidden="true" />
+          : <ChevronDown size={22} aria-hidden="true" />}
+      </button>
+
+      <div
+        id={contentId}
+        className="pr-expandable-content"
+        hidden={!expanded}
+      >
+        {opened && children}
+      </div>
+    </section>
+  );
+}
 export default function PatientRecord({ token, patientId }) {
   const [patient, setPatient] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -530,54 +570,57 @@ export default function PatientRecord({ token, patientId }) {
               />
             </div>
           </section>
-          <PatientVitals
-            key={`vitals-${patientId}`}
-            token={token}
-            patientId={patientId}
-            refreshKey={refreshKey}
-          />
-          <PatientDevices
-            key={`devices-${patientId}`}
-            token={token}
-            patientId={patientId}
-            refreshKey={refreshKey}
-          />
-          <PatientMonitoring
-            key={`monitoring-${patientId}`}
-            token={token}
-            patientId={patientId}
-            refreshKey={refreshKey}
-          />
-          <ClinicalHistory
-            key={patientId}
-            token={token}
-            patientId={patientId}
-            refreshKey={refreshKey}
-          />
+          <ExpandableSection
+            key={`vitals-section-${patientId}`}
+            title="Vital Readings & Trends"
+            icon={Activity}
+          >
+            <PatientVitals
+              key={`vitals-${patientId}`}
+              token={token}
+              patientId={patientId}
+              refreshKey={refreshKey}
+            />
+          </ExpandableSection>
 
-          <section className="cp-card pr-monitoring">
-            <h2>Monitoring information</h2>
+          <ExpandableSection
+            key={`devices-section-${patientId}`}
+            title="Devices & Status History"
+            icon={Smartphone}
+          >
+            <PatientDevices
+              key={`devices-${patientId}`}
+              token={token}
+              patientId={patientId}
+              refreshKey={refreshKey}
+            />
+          </ExpandableSection>
 
-            <div className="pr-monitoring-row">
-              <Smartphone size={22} />
-              <div>
-                <strong>Devices and status history</strong>
-                <p>
-                  Pending clinician device API integration.
-                </p>
-              </div>
-            </div>
+          <ExpandableSection
+            key={`monitoring-section-${patientId}`}
+            title="Monitoring Plan & Schedules"
+            icon={CalendarCheck}
+          >
+            <PatientMonitoring
+              key={`monitoring-${patientId}`}
+              token={token}
+              patientId={patientId}
+              refreshKey={refreshKey}
+            />
+          </ExpandableSection>
 
-            <div className="pr-monitoring-row">
-              <ClipboardList size={22} />
-              <div>
-                <strong>Monitoring plan and schedules</strong>
-                <p>
-                  Pending clinician monitoring plan integration.
-                </p>
-              </div>
-            </div>
-          </section>
+          <ExpandableSection
+            key={`history-section-${patientId}`}
+            title="Clinical History"
+            icon={ClipboardList}
+          >
+            <ClinicalHistory
+              key={patientId}
+              token={token}
+              patientId={patientId}
+              refreshKey={refreshKey}
+            />
+          </ExpandableSection>
         </>
       )}
     </section>
