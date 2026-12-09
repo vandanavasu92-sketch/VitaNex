@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { describeDeviceEvent, isSyncOverdue } from "../shared/clinicalPresentation.js";
 import {
   Smartphone, RefreshCw, AlertCircle, ChevronDown,
   ChevronUp, ChevronLeft, ChevronRight, X,
@@ -65,7 +66,7 @@ function DeviceHistory({ token, patientId, deviceId, onClose }) {
             <div className="pd-fields">
               <Field label="Occurred at" value={formatDate(event.occurred_at)} />
               <Field label="Received at" value={formatDate(event.received_at)} />
-              <Field label="Event details" value={event.event_details == null ? 'No additional event details recorded.' : typeof event.event_details === 'object' ? JSON.stringify(event.event_details) : String(event.event_details)} />
+              <Field label="Event details" value={describeDeviceEvent(event, formatDate)} />
             </div>
           </article>
         ))}</div>}
@@ -126,6 +127,7 @@ export default function PatientDevices({ token, patientId, refreshKey }) {
                 <Field label="Device type" value={formatLabel(device.device_type)} />
                 <Field label="Device identifier" value={device.device_identifier} />
                 <Field label="Last synchronization" value={formatDate(device.last_sync_at)} />
+                {isSyncOverdue(device) && <Field label="Synchronization freshness" value="Sync overdue" />}
                 <Field label="Sync timeout" value={device.sync_timeout_minutes == null ? null : `${device.sync_timeout_minutes} minutes`} />
                 <Field label="Registered at" value={formatDate(device.registered_at)} />
               </div>

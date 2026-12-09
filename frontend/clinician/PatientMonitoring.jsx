@@ -1,3 +1,4 @@
+import { referenceLabel } from '../shared/clinicalPresentation.js';
 import React, { useEffect, useState } from 'react';
 import { clinicalApi } from '../shared/clinicalApi.js';
 import './patientMonitoring.css';
@@ -78,7 +79,7 @@ function Schedules({token, patientId, planId, revision, planStatus, canManage}) 
           <Field name="Schedule ID">#{s.schedule_id}</Field><Field name="Unit">{s.canonical_unit || 'Not provided'}</Field>
           <Field name="Frequency">{frequency(s)}</Field><Field name="Expected source">{label(s.expected_source)}</Field>
           <Field name="Grace period">{minutes(s.grace_period_minutes)}</Field><Field name="Escalation delay">{minutes(s.escalation_delay_minutes)}</Field>
-          <Field name="Associated device">{s.device_id == null?'Not assigned':`#${s.device_id}`}</Field><Field name="Plan status">{label(planStatus)}</Field>
+          <Field name="Associated device">{referenceLabel(s.device_id, s.device_name, 'Not assigned')}</Field><Field name="Plan status">{label(planStatus)}</Field>
           {canManage && s.schedule_status !== 'ENDED' && !editor &&
             <div className="cpm-wide">
               <button type="button" onClick={() => {
@@ -176,7 +177,7 @@ export default function PatientMonitoring({token, patientId, refreshKey = 0, onP
 
     {!current ? <p role="status">Loading monitoring plans…</p> : current.error ? <p role="alert" className="cpm-error">{current.error}</p> : current.rows.length===0 ? <p>No monitoring plans found.</p> : <>
       <label className="cpm-select">Monitoring plan<select value={selected} disabled={Boolean(editor)} onChange={e=>setSelected(e.target.value)}>{current.rows.map(p=><option key={p.plan_id} value={String(p.plan_id)}>{p.plan_name} — {label(p.status)} (#{p.plan_id})</option>)}</select></label>
-      {plan && <><div className="cpm-plan"><div className="cpm-row"><h3>{plan.plan_name}</h3><span className="cpm-status">{label(plan.status)}</span></div><div className="cpm-grid"><Field name="Plan ID">#{plan.plan_id}</Field><Field name="Responsible clinician">#{plan.clinician_id}</Field><Field name="Start date">{date(plan.start_date)}</Field><Field name="End date">{date(plan.end_date)}</Field><Field name="Created date (UTC)">{date(plan.created_at)}</Field></div>{plan.status==='ACTIVE' && plan.end_date && plan.end_date < new Date().toISOString().slice(0,10) && <p className="cpm-warning">The recorded end date has passed; the stored plan status remains Active.</p>}</div>
+      {plan && <><div className="cpm-plan"><div className="cpm-row"><h3>{plan.plan_name}</h3><span className="cpm-status">{label(plan.status)}</span></div><div className="cpm-grid"><Field name="Plan ID">#{plan.plan_id}</Field><Field name="Responsible clinician">{referenceLabel(plan.clinician_id, plan.clinician_name)}</Field><Field name="Start date">{date(plan.start_date)}</Field><Field name="End date">{date(plan.end_date)}</Field><Field name="Created date (UTC)">{date(plan.created_at)}</Field></div>{plan.status==='ACTIVE' && plan.end_date && plan.end_date < new Date().toISOString().slice(0,10) && <p className="cpm-warning">The recorded end date has passed; the stored plan status remains Active.</p>}</div>
       <Schedules key={`${patientId}:${plan.plan_id}:${requestKey}`} token={token} patientId={patientId} planId={plan.plan_id}
         revision={requestKey}
         planStatus={plan.status}

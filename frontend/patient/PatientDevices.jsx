@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { describeDeviceEvent, isSyncOverdue } from "../shared/clinicalPresentation.js";
 
 import { patientApi } from '../shared/patientApi.js';
 import { formatLabel } from '../shared/vitalRules.js';
@@ -321,10 +322,7 @@ function DeviceCard({ device, selected, onSelect }) {
   const statusClass =
     STATUS_CLASSES[device.current_status] ||
     'vp-device-status-disconnected';
-  const lastSync = device.last_sync_at ? Date.parse(device.last_sync_at) : NaN;
-  const syncOverdue = ['CONNECTED', 'LOW_BATTERY'].includes(device.current_status) &&
-    device.sync_timeout_minutes > 0 &&
-    Date.now() - lastSync > device.sync_timeout_minutes * 60_000;
+  const syncOverdue = isSyncOverdue(device);
 
   return (
     <button
@@ -382,31 +380,6 @@ function DeviceCard({ device, selected, onSelect }) {
       </svg>
     </button>
   );
-}
-
-function formatEventDetails(details) {
-  if (details === null || details === undefined) {
-    return '—';
-  }
-
-  if (typeof details !== 'object') {
-    return String(details);
-  }
-
-  const entries = Object.entries(details);
-
-  if (!entries.length) return '—';
-
-  return entries
-    .map(([key, value]) => {
-      const formattedValue =
-        value !== null && typeof value === 'object'
-          ? JSON.stringify(value)
-          : String(value ?? '—');
-
-      return `${formatLabel(key)}: ${formattedValue}`;
-    })
-    .join(' · ');
 }
 
 export default function PatientDevices({ token }) {
@@ -646,7 +619,7 @@ export default function PatientDevices({ token }) {
                       </td>
 
                       <td>
-                        {formatEventDetails(event.event_details)}
+                        {describeDeviceEvent(event, formatDateTime)}
                       </td>
                     </tr>
                   ))}

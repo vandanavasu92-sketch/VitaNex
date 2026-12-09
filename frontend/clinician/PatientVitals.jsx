@@ -1,3 +1,4 @@
+import { referenceLabel } from '../shared/clinicalPresentation.js';
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -227,7 +228,7 @@ function ReadingDetail({
 
             <DetailField
               label="Device ID"
-              value={reading.device_id ?? 'Not associated'}
+              value={referenceLabel(reading.device_id, reading.device_name)}
             />
 
             <DetailField
@@ -808,7 +809,9 @@ export default function PatientVitals({
                           />
 
                           <YAxis
-                            domain={['auto', 'auto']}
+                            tickFormatter={value => selectedType === '3' ? `${value}%` : value}
+                            domain={selectedType === '3' ? [0, 100] : ['auto', 'auto']}
+                            allowDataOverflow={selectedType === '3'}
                             tick={{ fontSize: 12 }}
                             width={60}
                           />

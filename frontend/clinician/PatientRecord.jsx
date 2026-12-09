@@ -1,3 +1,4 @@
+import { readableLabel, referenceLabel } from '../shared/clinicalPresentation.js';
 
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -170,7 +171,7 @@ function RecordItem({ section, item }) {
         </p>
 
         <p>
-          Reviewed: {formatDate(item.reviewed_at)}
+          Reviewed: {formatDate(item.reviewed_at)} · Clinician {referenceLabel(item.clinician_id, item.clinician_name)}
         </p>
 
         <div className="pr-record-description">
@@ -189,7 +190,7 @@ function RecordItem({ section, item }) {
         </div>
 
         <p>Note #{item.note_id}</p>
-        <p>Created: {formatDate(item.created_at)}</p>
+        <p>Created: {formatDate(item.created_at)} · Clinician {referenceLabel(item.clinician_id, item.clinician_name)}</p>
 
         {item.review_id && (
           <p>Linked review #{item.review_id}</p>
@@ -211,7 +212,7 @@ function RecordItem({ section, item }) {
     return (
       <article className="pr-record-item">
         <div className="pr-record-heading">
-          <h3>{formatLabel(item.followup_type)}</h3>
+          <h3>{readableLabel(item.followup_type)}</h3>
           <StatusBadge
             value={overdue ? 'OVERDUE' : item.status}
           />
@@ -220,7 +221,7 @@ function RecordItem({ section, item }) {
         <p>Follow-up #{item.followup_id}</p>
 
         <div className="pr-record-description">
-          {item.description}
+          {item.display_description ?? item.description}
         </div>
 
         <p>Assigned: {formatDate(item.assigned_at)}</p>
@@ -555,7 +556,7 @@ export default function PatientRecord({ token, patientId }) {
               />
 
               <RecordField
-                label="Registered on"
+                label="Registered on (UTC)"
                 value={formatDate(patient.created_at, true)}
               />
 

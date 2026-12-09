@@ -625,7 +625,7 @@ def fetch_vital_reading(
                         vr.vital_type_id,
                         vt.vital_name,
                         vt.canonical_unit,
-                        vr.device_id,
+                        vr.device_id, d.device_name,
                         vr.numeric_value,
                         vr.raw_value,
                         vr.original_unit,
@@ -647,6 +647,7 @@ def fetch_vital_reading(
                     FROM public.vital_reading AS vr
                     JOIN public.vital_type AS vt
                         ON vt.vital_type_id = vr.vital_type_id
+                    LEFT JOIN public.device d ON d.device_id = vr.device_id AND d.patient_id = vr.patient_id
                     LEFT JOIN public.blood_pressure_detail AS bp
                         ON bp.reading_id = vr.reading_id
                     LEFT JOIN public.step_aggregate AS st

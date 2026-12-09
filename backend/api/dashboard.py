@@ -98,8 +98,8 @@ def get_patient_dashboard(
         # effective_status is display-only, never written to the database.
         plan = _one(cur, """SELECT plan_id,plan_name,start_date,end_date,status,
             CASE WHEN status<>'ACTIVE' THEN status
-                 WHEN start_date>CURRENT_DATE THEN 'NOT_STARTED'
-                 WHEN end_date<CURRENT_DATE THEN 'EXPIRED'
+                 WHEN start_date>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date THEN 'NOT_STARTED'
+                 WHEN end_date<(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date THEN 'EXPIRED'
                  ELSE 'ACTIVE' END AS effective_status
             FROM public.monitoring_plan WHERE patient_id=%s
             ORDER BY (status='ACTIVE') DESC,start_date DESC,plan_id DESC LIMIT 1""", (patient_id,))
@@ -107,7 +107,7 @@ def get_patient_dashboard(
         if plan and plan['effective_status'] == 'ACTIVE':
             schedules = _all(cur, """SELECT s.schedule_id,s.vital_type_id,vt.vital_name,
                 vt.canonical_unit,s.frequency_type,s.scheduled_time,s.days_of_week,
-                s.interval_minutes,s.grace_period_minutes,s.expected_source,s.device_id
+                s.interval_minutes,s.grace_period_minutes,s.expected_source,s.device_id,s.effective_from
                 FROM public.monitoring_schedule s JOIN public.vital_type vt USING(vital_type_id)
                 WHERE s.plan_id=%s AND s.schedule_status='ACTIVE' ORDER BY s.schedule_id""", (plan['plan_id'],))
             next_reading = _one(cur, """SELECT o.occurrence_id,o.schedule_id,o.due_at,
@@ -118,8 +118,8 @@ def get_patient_dashboard(
                 JOIN public.vital_type vt USING(vital_type_id)
                 WHERE p.patient_id=%s AND p.plan_id=%s AND s.schedule_status='ACTIVE'
                   AND o.status='PENDING' AND o.due_at>=CURRENT_TIMESTAMP
-                  AND o.due_at::date>=p.start_date
-                  AND (p.end_date IS NULL OR o.due_at::date<=p.end_date)
+                  AND (o.due_at AT TIME ZONE 'UTC')::date>=p.start_date
+                  AND (p.end_date IS NULL OR (o.due_at AT TIME ZONE 'UTC')::date<=p.end_date)
                 ORDER BY o.due_at,o.occurrence_id LIMIT 1""", (patient_id, plan['plan_id']))
 
         # Historical adherence is independent of the current stored plan status.
@@ -170,7 +170,7 @@ _TREND_VITALS = {'spo2': 3, 'blood_pressure': 1}
 
 def _monitoring_trends(cur, clinician_id, patient_id, window):
     patients = _all(cur, """SELECT patient_id, first_name || ' ' || last_name AS patient_name
-        FROM public.patient WHERE clinician_id=%s ORDER BY last_name, first_name, patient_id""", (clinician_id,))
+        FROM public.patient WHERE clinician_id=%s ORDER BY lower(first_name || ' ' || last_name), patient_id""", (clinician_id,))
     assigned = {patient['patient_id']: patient for patient in patients}
     explicit = patient_id is not None
     if explicit and patient_id not in assigned:

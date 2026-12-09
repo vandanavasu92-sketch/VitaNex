@@ -50,10 +50,19 @@ def fetch_active_monitoring_plan(
 
                 cur.execute(
                     """
-                    SELECT plan_id, patient_id, clinician_id, plan_name,
-                           start_date, end_date, status, created_at
-                    FROM public.monitoring_plan
-                    WHERE patient_id = %s AND status = 'ACTIVE'
+                    SELECT p.plan_id, p.patient_id, p.clinician_id, p.plan_name,
+                           p.start_date, p.end_date, p.status, p.created_at,
+                           c.first_name || ' ' || c.last_name AS clinician_name,
+                           pt.clinician_id AS assigned_clinician_id,
+                           assigned.first_name || ' ' || assigned.last_name AS assigned_clinician_name,
+                           CASE WHEN p.start_date > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date THEN 'NOT_STARTED'
+                                WHEN p.end_date < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date THEN 'EXPIRED'
+                                ELSE p.status END AS effective_status
+                    FROM public.monitoring_plan p
+                    JOIN public.patient pt ON pt.patient_id = p.patient_id
+                    LEFT JOIN public.clinician assigned ON assigned.clinician_id = pt.clinician_id
+                    LEFT JOIN public.clinician c ON c.clinician_id = p.clinician_id
+                    WHERE p.patient_id = %s AND p.status = 'ACTIVE'
                     """,
                     (patient_id,),
                 )
@@ -101,12 +110,14 @@ def fetch_active_monitoring_schedules(
                         s.frequency_type, s.scheduled_time, s.days_of_week,
                         s.interval_minutes, s.grace_period_minutes,
                         s.escalation_delay_minutes, s.expected_source,
-                        s.device_id, s.schedule_status
+                        s.device_id, d.device_name, s.schedule_status, s.effective_from
                     FROM public.monitoring_schedule AS s
                     JOIN public.monitoring_plan AS p
                         ON p.plan_id = s.plan_id
                     JOIN public.vital_type AS vt
                         ON vt.vital_type_id = s.vital_type_id
+                    LEFT JOIN public.device d
+                        ON d.device_id = s.device_id AND d.patient_id = p.patient_id
                     WHERE p.patient_id = %s
                       AND p.status = 'ACTIVE'
                       AND s.schedule_status = 'ACTIVE'
@@ -339,17 +350,13 @@ def fetch_monitoring_plan_history(
                 cur.execute(
                     """
                     SELECT
-                        plan_id,
-                        patient_id,
-                        clinician_id,
-                        plan_name,
-                        start_date,
-                        end_date,
-                        status,
-                        created_at
-                    FROM public.monitoring_plan
-                    WHERE patient_id = %s
-                    ORDER BY start_date DESC, plan_id DESC
+                        p.plan_id, p.patient_id, p.clinician_id, p.plan_name,
+                        p.start_date, p.end_date, p.status, p.created_at,
+                        c.first_name || ' ' || c.last_name AS clinician_name
+                    FROM public.monitoring_plan p
+                    LEFT JOIN public.clinician c ON c.clinician_id = p.clinician_id
+                    WHERE p.patient_id = %s
+                    ORDER BY p.start_date DESC, p.plan_id DESC
                     """,
                     (patient_id,),
                 )
@@ -761,11 +768,14 @@ def fetch_monitoring_plan_schedules(
                         s.grace_period_minutes,
                         s.escalation_delay_minutes,
                         s.expected_source,
-                        s.device_id,
-                        s.schedule_status
+                        s.device_id, d.device_name,
+                        s.schedule_status, s.effective_from
                     FROM public.monitoring_schedule AS s
                     JOIN public.vital_type AS vt
                         ON vt.vital_type_id = s.vital_type_id
+                    JOIN public.monitoring_plan p ON p.plan_id = s.plan_id
+                    LEFT JOIN public.device d
+                        ON d.device_id = s.device_id AND d.patient_id = p.patient_id
                     WHERE s.plan_id = %s
                     ORDER BY
                         CASE s.schedule_status

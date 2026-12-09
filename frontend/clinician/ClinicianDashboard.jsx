@@ -316,10 +316,10 @@ function MonitoringTrend({ trend, type, window }) {
     2
   );
 
-  const domain = [
+  const domain = isBP ? [
     Math.floor(minimum - padding),
     Math.ceil(maximum + padding),
-  ];
+  ] : [Math.max(0, Math.min(98, Math.floor(minimum - padding))), 100];
 
   const startTime = new Date(trend.from_at).getTime();
   const endTime = new Date(trend.to_at).getTime();
@@ -389,6 +389,8 @@ function MonitoringTrend({ trend, type, window }) {
 
             <YAxis
               domain={domain}
+              allowDataOverflow={!isBP}
+              tickFormatter={value => isBP ? value : `${value}%`}
               tick={{ fontSize: 11 }}
               width={42}
             />
@@ -461,6 +463,7 @@ function MonitoringTrend({ trend, type, window }) {
       </div>
 
       <div className="cp-trend-footer">
+        {limits.length > 0 && <span>Configured limits: {limits.map(limit => `${limit.label}: ${limit.value} ${trend.canonical_unit}`).join(' · ')}</span>}
         <span>
           {formatDate(trend.from_at)}
           {' — '}
@@ -832,7 +835,7 @@ export default function ClinicianDashboard({ token }) {
                   >
                     {dashboard.trend_patients.map(patient => (
                       <option key={patient.patient_id} value={patient.patient_id}>
-                        {patient.patient_name}
+                        {patient.patient_name} (#{patient.patient_id})
                       </option>
                     ))}
                   </select>

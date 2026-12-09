@@ -339,7 +339,7 @@ def get_assigned_patients(
                     SELECT patient_id, first_name, last_name,
                            email, clinician_id
                     FROM public.patient
-                    ORDER BY patient_id
+                    ORDER BY lower(first_name || ' ' || last_name), patient_id
                     """
                 )
 
