@@ -126,7 +126,7 @@ function PriorityAttention({ alerts = [] }) {
         </div>
       ) : (
         <div className="cp-priority-list">
-          {alerts.map(alert => (
+          {alerts.slice(0, 2).map(alert => (
             <article
               className="cp-priority-row"
               key={alert.alert_id}
