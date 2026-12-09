@@ -185,14 +185,33 @@ function Field({ label, children }) {
   );
 }
 
+const MAX_TREND_GAP_MS = 7 * 24 * 60 * 60 * 1000;
+
+function recentTrendPath(points, key) {
+  const commands = [];
+  let previousTime = null;
+  for (const { x, y, timestamp } of points) {
+    if (y[key] === null || !Number.isFinite(timestamp)) {
+      previousTime = null;
+      continue;
+    }
+    const connects = previousTime !== null && timestamp - previousTime <= MAX_TREND_GAP_MS;
+    commands.push(`${connects ? 'L' : 'M'}${x} ${y[key]}`);
+    previousTime = timestamp;
+  }
+  return commands.some(command => command.startsWith('L')) ? commands.join(' ') : null;
+}
+
 function RecentReadings({ vital, readings, loading, error }) {
   const name = vital?.vital_name || 'selected measurement';
   const unit = vital?.canonical_unit;
+  const vitalTypeId = Number(vital?.vital_type_id);
   const fields = {
     1: [['Systolic', 'systolic'], ['Diastolic', 'diastolic']],
     8: [['Steps', 'total_steps']],
     9: [['Sleep duration', 'duration_minutes']],
-  }[vital?.vital_type_id] || [[name, 'numeric_value']];
+  }[vitalTypeId] || [[name, 'numeric_value']];
+  const continuous = vitalTypeId >= 1 && vitalTypeId <= 7;
   const colors = ['#1F5F5B', '#64748b'];
   const numeric = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
   const data = [...readings].reverse();
@@ -200,10 +219,24 @@ function RecentReadings({ vital, readings, loading, error }) {
   const padding = Math.max(1, (Math.max(...values) - Math.min(...values)) / 10);
   const low = Math.max(0, Math.min(...values) - padding);
   const high = Math.max(...values) + padding;
-  const dateLabel = reading => reading.activity_date ||
-    new Date(reading.sleep_end || reading.recorded_at).toLocaleDateString(undefined, {
+  const days = new Map();
+  const points = data.map((reading, index) => {
+    const measuredAt = new Date(reading.sleep_end || reading.recorded_at);
+    const day = reading.activity_date || measuredAt.toDateString();
+    days.set(day, (days.get(day) || 0) + 1);
+    const dateLabel = reading.activity_date || measuredAt.toLocaleDateString(undefined, {
       month: 'short', day: 'numeric',
     });
+    const y = Object.fromEntries(fields.map(([, key]) => {
+      const value = numeric(reading[key]);
+      return [key, value === null ? null : 24 + (high - value) * 176 / (high - low)];
+    }));
+    return {
+      reading, measuredAt, day, dateLabel, y,
+      timestamp: measuredAt.getTime(),
+      x: data.length === 1 ? 372 : 114 + index * 516 / (data.length - 1),
+    };
+  });
 
   return (
     <section className="vp-panel vp-section">
@@ -231,24 +264,29 @@ function RecentReadings({ vital, readings, loading, error }) {
                       </g>
                     );
                   })}
-                  {data.map((reading, index) => {
-                    const x = data.length === 1 ? 372 : 114 + index * 516 / (data.length - 1);
-                    return (
-                      <g key={reading.reading_id}>
-                        {fields.map(([label, key], series) => {
-                          const value = numeric(reading[key]);
-                          if (value === null) return null;
-                          const y = 24 + (high - value) * 176 / (high - low);
-                          return (
-                            <circle key={key} cx={x} cy={y} r="5" fill={colors[series]}>
-                              <title>{label}: {value} {unit} · {new Date(reading.recorded_at).toLocaleString()}</title>
-                            </circle>
-                          );
-                        })}
-                        <text x={x} y="226" textAnchor="middle" fontSize="11" fill="currentColor">{dateLabel(reading)}</text>
-                      </g>
-                    );
+                  {continuous && fields.map(([, key], series) => {
+                    const path = recentTrendPath(points, key);
+                    return path && <path key={key} d={path} fill="none" stroke={colors[series]} strokeWidth="3" />;
                   })}
+                  {points.map(({ reading, measuredAt, day, dateLabel, x, y }) => (
+                    <g key={reading.reading_id}>
+                      {fields.map(([label, key], series) => y[key] !== null && (
+                        <circle key={key} cx={x} cy={y[key]} r="5" fill={colors[series]}>
+                          <title>{label}: {numeric(reading[key])} {unit} · {measuredAt.toLocaleString()}</title>
+                        </circle>
+                      ))}
+                      <text x={x} y="226" textAnchor="middle" fontSize="11" fill="currentColor">
+                        {dateLabel}
+                        {days.get(day) > 1 && (
+                          <tspan x={x} dy="15">
+                            {measuredAt.toLocaleTimeString(undefined, {
+                              hour: 'numeric', minute: '2-digit', second: '2-digit',
+                            })}
+                          </tspan>
+                        )}
+                      </text>
+                    </g>
+                  ))}
                 </svg>
               </div>
             )}
@@ -259,9 +297,9 @@ function RecentReadings({ vital, readings, loading, error }) {
                 ))}
               </p>
             )}
-            {data.filter(reading => reading.raw_value).map(reading => (
+            {points.filter(({ reading }) => reading.raw_value).map(({ reading, dateLabel, measuredAt, day }) => (
               <p className="vp-sub" key={reading.reading_id}>
-                {dateLabel(reading)} · Device reported {reading.raw_value}
+                {days.get(day) > 1 ? measuredAt.toLocaleString() : dateLabel} · Device reported {reading.raw_value}
               </p>
             ))}
           </>
