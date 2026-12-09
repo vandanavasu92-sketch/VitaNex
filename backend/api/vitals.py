@@ -408,6 +408,7 @@ def get_vital_reading_history(
     measurement_from: date | None = Query(default=None),
     measurement_to: date | None = Query(default=None),
     patient_id: int = Depends(get_current_patient),
+    valid_only: bool = Query(default=False),
 ):
     """Return the authenticated patient's vital history, newest first."""
 
@@ -420,6 +421,7 @@ def get_vital_reading_history(
         recorded_to=recorded_to,
         measurement_from=measurement_from,
         measurement_to=measurement_to,
+        valid_only=valid_only,
     )
 
 
@@ -434,6 +436,7 @@ def fetch_vital_history(
     measurement_to: date | None = None,
     *,
     clinician_id: int | None = None,
+    valid_only: bool = False,
 ):
     """Retrieve paginated vital history for an authorized patient."""
 
@@ -458,6 +461,8 @@ def fetch_vital_history(
         )
     conditions = ["vr.patient_id = %s"]
     params = [patient_id]
+    if valid_only:
+        conditions.extend(("vr.quality_status = 'VALID'", "vr.recorded_at <= CURRENT_TIMESTAMP"))
 
     if vital_type_id is not None:
         conditions.append("vr.vital_type_id = %s")

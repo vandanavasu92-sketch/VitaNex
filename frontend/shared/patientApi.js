@@ -50,10 +50,11 @@ export const patientApi = {
     }),
 
   // Vital history
-  vitalHistory: (token, params = {}) =>
+  vitalHistory: (token, params = {}, signal) =>
     request(
       `/patients/me/vitals${buildQuery(params)}`,
-      token
+      token,
+      { signal }
     ),
 
   vitalDetail: (token, readingId) =>

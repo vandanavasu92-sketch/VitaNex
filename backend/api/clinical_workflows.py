@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from backend.auth.security import get_current_clinician, get_current_patient
 from backend.auth.clinical_security import get_current_actor
 from backend.db.connection import get_api_connection
+from backend.services.patient_messages import describe_demo_follow_up, fetch_patient_notifications
 from backend.schemas.clinical import (
     AlertStatusChange, ClinicalReviewCreate, ClinicalNoteCreate,
     AlertRuleCreate,
@@ -959,7 +960,7 @@ def patient_follow_ups(
             ),
         )
 
-        return cur.fetchall()
+        return [describe_demo_follow_up(row) for row in cur.fetchall()]
 
 
 @router.get('/notifications')
@@ -1007,30 +1008,8 @@ def list_notifications(
 
         else:
             _patient_context(cur, actor['patient_id'])
-
-            cur.execute(
-                """SELECT notification_id,
-                          notification_type,
-                          priority,
-                          title,
-                          message,
-                          status,
-                          created_at,
-                          sent_at,
-                          read_at
-                   FROM notification
-                   WHERE recipient_patient_id = %s
-                     AND status IN ('SENT', 'READ')
-                     AND (NOT %s OR status = 'SENT')
-                   ORDER BY sent_at DESC NULLS LAST,
-                            notification_id DESC
-                   LIMIT %s OFFSET %s""",
-                (
-                    actor['patient_id'],
-                    unread_only,
-                    limit,
-                    offset,
-                ),
+            return fetch_patient_notifications(
+                cur, actor['patient_id'], limit, unread_only=unread_only, offset=offset,
             )
 
         return cur.fetchall()
@@ -1046,27 +1025,7 @@ def patient_notifications(
 
         _patient_context(cur, patient_id)
 
-        cur.execute(
-            """SELECT notification_id,
-                      notification_type,
-                      priority,
-                      title,
-                      message,
-                      status,
-                      created_at,
-                      sent_at,
-                      read_at
-               FROM notification
-               WHERE recipient_patient_id = %s
-                 AND status IN ('SENT', 'READ')
-                 AND (NOT %s OR status = 'SENT')
-               ORDER BY sent_at DESC NULLS LAST,
-                        notification_id DESC
-               LIMIT %s""",
-            (patient_id, unread_only, limit),
-        )
-
-        return cur.fetchall()
+        return fetch_patient_notifications(cur, patient_id, limit, unread_only=unread_only)
 
 
 def _mark_recipient_notification_read(

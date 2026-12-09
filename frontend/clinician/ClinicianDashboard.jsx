@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import {
@@ -29,6 +29,8 @@ import {
 } from 'recharts';
 
 import { clinicalApi } from '../shared/clinicalApi';
+
+const trendWindows = { '24h': '24 hours', '7d': '7 days', '30d': '30 days' };
 
 const numberFormat = new Intl.NumberFormat();
 
@@ -248,25 +250,25 @@ function TodaysActions({ actions = {} }) {
   );
 }
 
-function MonitoringTrend({ trend, type }) {
+function MonitoringTrend({ trend, type, window }) {
   const isBP = type === 'blood_pressure';
 
   const title = isBP
     ? 'Blood pressure'
     : 'Oxygen saturation (SpO₂)';
 
-  const windowLabel = isBP
-    ? '7-day reading window'
-    : '6-hour reading window';
-
-  if (!trend || !trend.readings?.length) {
+  if (!trend?.readings.length) {
     return (
       <section className="cp-card cp-trend-card">
         <h2>{title}</h2>
-
         <div className="cp-empty">
-          No valid readings available.
+          No valid readings in the last {trendWindows[window]}.
         </div>
+        {trend?.last_reading_at && (
+          <p className="cp-muted">
+            Last available reading: {formatDate(trend.last_reading_at)}
+          </p>
+        )}
       </section>
     );
   }
@@ -283,27 +285,23 @@ function MonitoringTrend({ trend, type }) {
 
   const latest = readings[readings.length - 1];
 
-  const low = numericValue(trend.low_limit);
-  const high = numericValue(trend.high_limit);
-
-  const showThresholds =
-    trend.thresholds_are_current_rule_config &&
-    (low !== null || high !== null);
-
-  const thresholdComponent = isBP
-    ? formatLabel(trend.measured_component)
-    : 'SpO₂';
+  const limits = (trend.thresholds || []).flatMap(threshold => {
+    const component = isBP ? formatLabel(threshold.measured_component) : 'SpO₂';
+    return [
+      { suffix: 'low', value: numericValue(threshold.low_limit), color: '#b54708' },
+      { suffix: 'high', value: numericValue(threshold.high_limit), color: '#b42318' },
+    ].filter(limit => limit.value !== null).map(limit => ({
+      ...limit,
+      label: `${component} ${limit.suffix} limit`,
+    }));
+  });
 
   const chartValues = readings.flatMap(reading =>
     isBP
       ? [reading.systolic, reading.diastolic]
       : [reading.numeric_value]
   ).filter(value => value !== null);
-
-  if (showThresholds) {
-    if (low !== null) chartValues.push(low);
-    if (high !== null) chartValues.push(high);
-  }
+  chartValues.push(...limits.map(limit => limit.value));
 
   const minimum = chartValues.length
     ? Math.min(...chartValues)
@@ -332,7 +330,7 @@ function MonitoringTrend({ trend, type }) {
       <div className="cp-card-heading">
         <div>
           <h2>{title}</h2>
-          <p>{windowLabel}</p>
+          <p>Last {trendWindows[window]}</p>
         </div>
 
         <Activity size={21} />
@@ -341,11 +339,6 @@ function MonitoringTrend({ trend, type }) {
       <div className="cp-trend-patient">
         <strong>{trend.patient_name}</strong>
 
-        <span>
-          {trend.selection === 'ALERT_EVIDENCE'
-            ? `Alert-linked readings · #${trend.alert_id}`
-            : 'Latest assigned-patient readings'}
-        </span>
       </div>
 
       <div className="cp-trend-value">
@@ -412,33 +405,20 @@ function MonitoringTrend({ trend, type }) {
 
             <Legend />
 
-            {showThresholds && low !== null && (
+            {limits.map(limit => (
               <ReferenceLine
-                y={low}
-                stroke="#b54708"
+                key={limit.label}
+                y={limit.value}
+                stroke={limit.color}
                 strokeDasharray="5 4"
                 label={{
-                  value: 'Low limit',
-                  position: 'insideBottomRight',
+                  value: limit.label,
+                  position: limit.suffix === 'low' ? 'insideBottomRight' : 'insideTopRight',
                   fontSize: 10,
-                  fill: '#b54708',
+                  fill: limit.color,
                 }}
               />
-            )}
-
-            {showThresholds && high !== null && (
-              <ReferenceLine
-                y={high}
-                stroke="#b42318"
-                strokeDasharray="5 4"
-                label={{
-                  value: 'High limit',
-                  position: 'insideTopRight',
-                  fontSize: 10,
-                  fill: '#b42318',
-                }}
-              />
-            )}
+            ))}
 
             {isBP ? (
               <>
@@ -498,12 +478,7 @@ function MonitoringTrend({ trend, type }) {
           </span>
         )}
 
-        {showThresholds && (
-          <span>
-            Current configured limits for {thresholdComponent};
-            not historical threshold values.
-          </span>
-        )}
+        {limits.length > 0 && <span>Current configured limits</span>}
 
         {trend.truncated && (
           <span>
@@ -677,22 +652,26 @@ function MonitoringAdherence({
 export default function ClinicianDashboard({ token }) {
   const [dashboard, setDashboard] = useState(null);
   const [params, setParams] = useState({});
+  const selectedPatient = useRef(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
     setLoading(true);
     setError('');
 
     clinicalApi.clinicianDashboard(token, {
       limit: 5,
+      trend_patient_id: selectedPatient.current,
       ...params,
-    })
+    }, { signal: controller.signal })
       .then(data => {
         if (active) {
+          selectedPatient.current = data.trend_patient_id;
           setDashboard(data);
         }
       })
@@ -709,6 +688,7 @@ export default function ClinicianDashboard({ token }) {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [token, params, refreshKey]);
 
@@ -716,6 +696,14 @@ export default function ClinicianDashboard({ token }) {
     setRefreshKey(value => value + 1);
   }
 
+  function updateParams(changes) {
+    setParams(previous => ({ ...previous, ...changes }));
+  }
+
+  const trendPatient = params.trend_patient_id ?? dashboard?.trend_patient_id;
+  const trendWindow = params.trend_window ?? '7d';
+  const trends = !error && dashboard?.trend_patient_id === trendPatient &&
+    dashboard?.trend_window === trendWindow ? dashboard.monitoring_trends : null;
   const summary = dashboard?.summary || {};
 
   const clinicianName = [
@@ -832,29 +820,53 @@ export default function ClinicianDashboard({ token }) {
             />
           </div>
 
-          <div className="cp-dashboard-section-heading">
+          <div className="cp-dashboard-section-heading cp-trend-heading">
             <h2>Monitoring trends</h2>
-            <p>
-              Selected individual patient readings,
-              not population averages.
-            </p>
+            {dashboard.trend_patients?.length > 0 && (
+              <div className="cp-trend-filters">
+                <label>
+                  Assigned patient
+                  <select
+                    value={trendPatient ?? ''}
+                    onChange={event => updateParams({ trend_patient_id: Number(event.target.value) })}
+                  >
+                    {dashboard.trend_patients.map(patient => (
+                      <option key={patient.patient_id} value={patient.patient_id}>
+                        {patient.patient_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Reading window
+                  <select
+                    value={trendWindow}
+                    onChange={event => updateParams({ trend_window: event.target.value })}
+                  >
+                    {Object.entries(trendWindows).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
           </div>
 
-          <div className="cp-dashboard-two">
-            <MonitoringTrend
-              trend={dashboard.monitoring_trends?.spo2}
-              type="spo2"
-            />
-
-            <MonitoringTrend
-              trend={dashboard.monitoring_trends?.blood_pressure}
-              type="blood_pressure"
-            />
-          </div>
+          {trends && trendPatient != null ? (
+            <div className="cp-dashboard-two">
+              <MonitoringTrend trend={trends.spo2} type="spo2" window={trendWindow} />
+              <MonitoringTrend trend={trends.blood_pressure} type="blood_pressure" window={trendWindow} />
+            </div>
+          ) : (
+            <div className="cp-card cp-empty" role="status">
+              {error ? 'Monitoring trends unavailable.'
+                : loading || !trends ? 'Loading monitoring trends…' : 'No assigned patients.'}
+            </div>
+          )}
 
           <MonitoringAdherence
             adherence={dashboard.monitoring_adherence}
-            onApply={setParams}
+            onApply={updateParams}
             loading={loading}
           />
         </>

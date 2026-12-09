@@ -782,6 +782,35 @@
   color: var(--cp-muted);
 }
 
+.cp-trend-heading,
+.cp-trend-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.cp-trend-heading {
+  justify-content: space-between;
+}
+
+.cp-trend-filters label {
+  display: grid;
+  gap: 5px;
+  color: var(--cp-muted);
+  font-size: 13px;
+}
+
+.cp-trend-filters select {
+  max-width: min(260px, 75vw);
+  padding: 8px 12px;
+  border: 1px solid #d8e2df;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--cp-text);
+  font: inherit;
+}
+
 .cp-trend-card {
   display: flex;
   flex-direction: column;
