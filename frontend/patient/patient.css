@@ -753,6 +753,14 @@
   border-radius: 15px;
 }
 
+.vp-plan-overview { margin-bottom: 20px; }
+.vp-plan-overview .pd-detail dt { font-weight: 650; }
+.vp-plan-overview .pd-detail dd { color: #172b2b; font-weight: 750; }
+
+.vp-device-meta .vp-device-label { color: #526b6e; font-weight: 650; }
+.vp-device-meta strong { color: #172b2b; }
+.vp-device-meta .vn-status-badge { margin-inline-start: 8px; }
+
 .vp-monitoring-table {
   width: 100%;
   table-layout: fixed;

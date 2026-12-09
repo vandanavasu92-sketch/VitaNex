@@ -1,6 +1,8 @@
 export function readableLabel(value) {
   if (value == null || value === '') return '—';
   if (value === 'REMEASURE') return 'Repeat Measurement';
+  if (value === 'FOLLOWUP_DUE') return 'Follow-up due';
+  if (value === 'FOLLOWUP_OVERDUE') return 'Follow-up overdue';
   return String(value).replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
 }
 
@@ -13,7 +15,8 @@ export function notificationMessage(notification, formatTime) {
       : `${label} is listed for follow-up.`;
   }
   if (context?.kind === 'reading' && context.at) {
-    return `${context.label} measurement scheduled for ${formatTime(context.at)}.`;
+    const scheduled = `${context.label} measurement scheduled for ${formatTime(context.at)}.`;
+    return context.original_message ? `${scheduled} ${context.original_message}` : scheduled;
   }
   return message;
 }

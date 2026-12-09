@@ -13,7 +13,7 @@
 .pd-section .pd-button:disabled { opacity: .5; cursor: not-allowed; }
 .pd-section .pd-summary, .pd-section .pd-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-top: 16px; }
 .pd-section .pd-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; }
-.pd-section .pd-field span { color: #64748b; font-size: 12px; }
+.pd-section .pd-field > span { color: #475569; font-size: 12px; font-weight: 650; }
 .pd-section .pd-field strong { color: #0f172a; font-size: 14px; overflow-wrap: anywhere; white-space: normal; }
 .pd-section .pd-summary strong { font-size: 25px; color: #0f766e; }
 .pd-section .pd-device { margin-top: 16px; padding: 18px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }

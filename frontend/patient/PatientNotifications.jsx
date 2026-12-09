@@ -1,8 +1,8 @@
 import {useEffect,useState} from 'react';
-import { notificationMessage } from "../shared/clinicalPresentation.js";
+import { notificationMessage, readableLabel } from '../shared/clinicalPresentation.js';
+import { NotificationPriority } from '../shared/StatusBadge.jsx';
 import {patientApi} from '../shared/patientApi.js';
 const PAGE_SIZE=20;
-const human=v=>String(v||'').replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
 const stamp=v=>v?new Date(v).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
 export default function PatientNotifications({token}) {
   const [unread,setUnread]=useState(false), [offset,setOffset]=useState(0), [revision,setRevision]=useState(0);
@@ -23,7 +23,7 @@ export default function PatientNotifications({token}) {
       {notice && <p role="status">{notice}</p>}{error && <div role="alert" className="pd-feedback pd-feedback-error">{error} <button disabled={pending!==null} onClick={()=>setRevision(r=>r+1)}>Retry</button></div>}
       {items===null ? (!error && <p role="status">Loading notifications…</p>) : items.length===0 ? <p>{unread?'No unread notifications':'No notifications available'}</p> : <div className="pd-notification-list">{items.map(n=><article key={n.notification_id} className={`pd-notification-item${n.status==='SENT'?' pd-unread':''}`}>
         <h3>{n.title}</h3>
-        <p>{notificationMessage(n, stamp)}</p><div className="pd-notification-meta"><span>{human(n.notification_type)}</span><span>Priority: {human(n.priority)}</span><span>{stamp(n.sent_at)}</span></div>
+        <p>{notificationMessage(n, stamp)}</p><div className="pd-notification-meta"><span>{readableLabel(n.notification_type)}</span><NotificationPriority priority={n.priority}>{readableLabel(n.priority)}</NotificationPriority><span>{stamp(n.sent_at)}</span></div>
         <div className="pd-notification-actions"><span className="pd-status" data-unread={n.status==='SENT'}>{n.status==='SENT'?'Unread':'Read'}</span>{n.status==='SENT' ? <button disabled={pending!==null} onClick={()=>mark(n.notification_id)}>{pending===n.notification_id?'Marking…':'Mark as read'}</button> : n.read_at && <p className="pd-read-date">Read · {stamp(n.read_at)}</p>}</div>
       </article>)}</div>}
       {items!==null && (offset>0||more) && <div className="pd-page-toolbar pd-pagination"><button disabled={offset===0||pending!==null} onClick={()=>setOffset(o=>Math.max(0,o-PAGE_SIZE))}>Previous</button><span>Page {offset/PAGE_SIZE+1}</span><button disabled={!more||pending!==null} onClick={()=>setOffset(o=>o+PAGE_SIZE)}>Next</button></div>}

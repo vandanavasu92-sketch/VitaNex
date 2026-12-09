@@ -38,7 +38,13 @@ def _describe_notification(row, *, clinician):
         row["context"] = {"kind": "followup", "type": follow_up_type, "label": label, "at": follow_up_due}
         row["message"] = f"{label}. Due {_utc_time(follow_up_due)}." if follow_up_due else f"{label} is listed for follow-up."
     elif kind in {"UPCOMING_READING", "READING_OVERDUE", "MISSED_READING_ESCALATION"} and reading_name and reading_due:
-        row["context"] = {"kind": "reading", "label": reading_name, "at": reading_due}
+        context = {"kind": "reading", "label": reading_name, "at": reading_due}
+        if kind == "UPCOMING_READING" and row["message"] not in {
+            "Please complete your next scheduled reading.",
+            f"{reading_name} is scheduled.",
+        }:
+            context["original_message"] = row["message"]
+        row["context"] = context
         row["message"] = f"A {reading_name} reading was scheduled for {_utc_time(reading_due)}."
     elif kind == "CLINICAL_ALERT" and alert_vital:
         if clinician:

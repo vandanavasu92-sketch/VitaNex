@@ -5,6 +5,7 @@ import {
   ChevronUp, ChevronLeft, ChevronRight, X,
 } from 'lucide-react';
 import { clinicalApi } from '../shared/clinicalApi.js';
+import { StatusBadge } from '../shared/StatusBadge.jsx';
 import './patientDevices.css';
 
 const PAGE_SIZE = 10;
@@ -127,7 +128,7 @@ export default function PatientDevices({ token, patientId, refreshKey }) {
                 <Field label="Device type" value={formatLabel(device.device_type)} />
                 <Field label="Device identifier" value={device.device_identifier} />
                 <Field label="Last synchronization" value={formatDate(device.last_sync_at)} />
-                {isSyncOverdue(device) && <Field label="Synchronization freshness" value="Sync overdue" />}
+                {isSyncOverdue(device) && <Field label="Synchronization freshness" value={<StatusBadge tone="warning">Sync overdue</StatusBadge>} />}
                 <Field label="Sync timeout" value={device.sync_timeout_minutes == null ? null : `${device.sync_timeout_minutes} minutes`} />
                 <Field label="Registered at" value={formatDate(device.registered_at)} />
               </div>

@@ -215,7 +215,14 @@ WHERE o.status = 'PENDING' AND o.due_at >= CURRENT_TIMESTAMP
   AND s.schedule_status = 'ACTIVE' AND p.status = 'ACTIVE'
   AND (o.due_at AT TIME ZONE 'UTC')::date >= p.start_date
   AND (p.end_date IS NULL OR (o.due_at AT TIME ZONE 'UTC')::date <= p.end_date)
-ORDER BY o.due_at, o.occurrence_id LIMIT 4200;
+  AND o.due_at >= s.effective_from
+  AND NOT EXISTS (
+      SELECT 1 FROM notification n
+      WHERE n.occurrence_id = o.occurrence_id AND n.notification_type = 'UPCOMING_READING'
+        AND n.recipient_patient_id = p.patient_id
+  )
+ORDER BY o.due_at, o.occurrence_id LIMIT 4200
+ON CONFLICT DO NOTHING;
 
 DO $$
 DECLARE counts record;

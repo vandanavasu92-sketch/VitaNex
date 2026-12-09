@@ -9,7 +9,7 @@ def run(s):
         for role,identity,col in [('patient',s.p1,'recipient_patient_id'),('clinician',s.cid,'recipient_clinician_id')]:
             ids={}
             for state in ('PENDING','SENT','READ','CANCELLED'):
-                ids[state]=s.one(f"INSERT INTO notification(patient_id,{col},notification_type,title,message,status,sent_at,read_at) VALUES (%s,%s,'UPCOMING_READING','Security fixture','test',%s,CASE WHEN %s IN ('SENT','READ') THEN now() END,CASE WHEN %s='READ' THEN now() END) RETURNING notification_id",(s.p1,identity,state,state,state))['notification_id']
+                ids[state]=s.one(f"INSERT INTO notification(patient_id,{col},notification_type,title,message,status,sent_at,read_at) VALUES (%s,%s,'DEVICE_SYNC_OK','Security fixture','test',%s,CASE WHEN %s IN ('SENT','READ') THEN now() END,CASE WHEN %s='READ' THEN now() END) RETURNING notification_id",(s.p1,identity,state,state,state))['notification_id']
             def attempt(query,args=(),expected=None,error=False):
                 with get_api_connection() as conn:
                     try:
@@ -23,7 +23,7 @@ def run(s):
                     except psycopg.errors.InsufficientPrivilege:
                         if not error: raise
             other_id=s.p2 if role=='patient' else (s.c2 if s.cid==s.c1 else s.c1)
-            foreign=s.one(f"INSERT INTO notification(patient_id,{col},notification_type,title,message,status,sent_at) VALUES (%s,%s,'UPCOMING_READING','Foreign security fixture','test','SENT',now()) RETURNING notification_id",(s.p2,other_id))['notification_id']
+            foreign=s.one(f"INSERT INTO notification(patient_id,{col},notification_type,title,message,status,sent_at) VALUES (%s,%s,'DEVICE_SYNC_OK','Foreign security fixture','test','SENT',now()) RETURNING notification_id",(s.p2,other_id))['notification_id']
             attempt('SELECT notification_id FROM notification WHERE notification_id=%s',(foreign,),0)
             attempt("UPDATE notification SET status='READ',read_at=now() WHERE notification_id=%s",(foreign,),0)
             for state in ('PENDING','READ','CANCELLED'):

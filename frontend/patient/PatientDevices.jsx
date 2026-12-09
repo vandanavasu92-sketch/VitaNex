@@ -4,6 +4,7 @@ import { describeDeviceEvent, isSyncOverdue } from "../shared/clinicalPresentati
 import { patientApi } from '../shared/patientApi.js';
 import { formatLabel } from '../shared/vitalRules.js';
 
+import { StatusBadge } from '../shared/StatusBadge.jsx';
 import './patient.css';
 
 const PAGE_SIZE = 50;
@@ -356,12 +357,11 @@ function DeviceCard({ device, selected, onSelect }) {
         </div>
 
         <div className="vp-device-meta">
-          Last sync: {formatDateTime(device.last_sync_at)}
-          {syncOverdue && ' · Sync overdue'}
-
-          {' · '}
-
-          Device ID: {getDeviceIdentifier(device)}
+          <span className="vp-device-label">Last sync</span> <strong>{formatDateTime(device.last_sync_at)}</strong>
+          {syncOverdue && <StatusBadge tone="warning">Sync overdue</StatusBadge>}
+        </div>
+        <div className="vp-device-meta">
+          <span className="vp-device-label">Device ID</span> <strong>{getDeviceIdentifier(device)}</strong>
         </div>
       </div>
       <svg

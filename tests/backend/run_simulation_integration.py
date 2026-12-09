@@ -201,7 +201,7 @@ def seed(db):
     pending = scalar(db, """
         INSERT INTO public.notification
             (patient_id, recipient_patient_id, notification_type, title, message)
-        VALUES (276, 276, 'UPCOMING_READING', 'Fixture reminder', 'Fixture reminder')
+        VALUES (276, 276, 'DEVICE_SYNC_OK', 'Fixture reminder', 'Fixture reminder')
         RETURNING notification_id
     """)
     return plans, excluded, application_reading, pending
