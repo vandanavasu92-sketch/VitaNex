@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { getCompatibleDevices } from '../shared/vitalRules.js';
+import { referenceLabel } from '../shared/clinicalPresentation.js';
 import { clinicalApi } from '../shared/clinicalApi.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -176,12 +178,16 @@ export function ScheduleForm({
     return () => { active = false; };
   }, [token, patientId]);
 
+  const compatibleDevices = getCompatibleDevices(values.vital_type_id, devices);
+  const selectedDevice = compatibleDevices.find(device => String(device.device_id) === values.device_id);
+
   function change(name, value) {
     setValues(old => ({
       ...old,
       [name]: value,
-      ...(name === 'vital_type_id' ||
-          name === 'expected_source' ? { device_id: '' } : {})
+      ...((name === 'expected_source' ||
+          (name === 'vital_type_id' && !getCompatibleDevices(value, devices)
+            .some(device => String(device.device_id) === old.device_id))) ? { device_id: '' } : {})
     }));
   }
 
@@ -250,8 +256,8 @@ export function ScheduleForm({
     }
 
     if (body.expected_source === 'DEVICE' &&
-        (!Number.isSafeInteger(body.device_id) || body.device_id < 1)) {
-      setError('Select a patient device.');
+        !selectedDevice) {
+      setError('Select a compatible device for this patient.');
       return;
     }
 
@@ -370,14 +376,15 @@ export function ScheduleForm({
 
         {values.expected_source === 'DEVICE' &&
           <Field label="Patient device">
-            <select required value={values.device_id}
+            <select required value={selectedDevice ? values.device_id : ''}
               onChange={e => change('device_id', e.target.value)}>
               <option value="">Select device</option>
-              {devices.map(d => <option key={d.device_id}
+              {compatibleDevices.map(d => <option key={d.device_id}
                 value={String(d.device_id)}>
-                {d.device_type} (#{d.device_id})
+                {referenceLabel(d.device_id, d.device_name || d.device_type)}
               </option>)}
             </select>
+            {catalog && compatibleDevices.length === 0 && <span>No compatible device is available for this measurement.</span>}
           </Field>}
 
         {schedule && <Field label="Schedule status">

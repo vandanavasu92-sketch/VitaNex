@@ -22,7 +22,7 @@ const FETCH_SIZE = 500;
 
 const FOLLOWUP_LABELS = {
   PATIENT_CALL: 'Patient call',
-  REMEASURE: 'Repeat measurement',
+  REMEASURE: 'Repeat Measurement',
   MEDICATION_REVIEW: 'Medication review',
   APPOINTMENT: 'Appointment',
   DEVICE_CHECK: 'Device check',

@@ -1,3 +1,4 @@
+import { referenceLabel } from '../shared/clinicalPresentation.js';
 
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -14,6 +15,11 @@ import {
 
 import { clinicalApi } from '../shared/clinicalApi.js';
 import AlertActions from './AlertActions.jsx';
+function measurement(value, unit, fallback = 'Not provided') {
+  if (value == null) return fallback;
+  return unit === '%' ? `${value}%` : [value, unit === 'C' ? '°C' : unit].filter(part => part != null && part !== '').join(' ');
+}
+
 function formatLabel(value) {
   if (!value) return 'Not provided';
 
@@ -214,7 +220,7 @@ export default function AlertDetail({ token, alertId }) {
 
               <DetailField
                 label="Assigned clinician"
-                value={alert.clinician_id}
+                value={referenceLabel(alert.clinician_id, alert.clinician_name)}
               />
 
               <DetailField
@@ -293,14 +299,14 @@ export default function AlertDetail({ token, alertId }) {
               <DetailField
                 label="Lower limit"
                 value={
-                  alert.low_limit ?? 'Not configured'
+                  measurement(alert.low_limit, alert.canonical_unit, 'Not configured')
                 }
               />
 
               <DetailField
                 label="Upper limit"
                 value={
-                  alert.high_limit ?? 'Not configured'
+                  measurement(alert.high_limit, alert.canonical_unit, 'Not configured')
                 }
               />
             </div>
@@ -323,7 +329,9 @@ export default function AlertDetail({ token, alertId }) {
                           value !== null &&
                           typeof value === 'object'
                             ? JSON.stringify(value)
-                            : String(value ?? 'Not provided')
+                            : key === 'threshold'
+                              ? measurement(value, alert.canonical_unit)
+                              : String(value ?? 'Not provided')
                         }
                       />
                     ))}
@@ -367,23 +375,21 @@ export default function AlertDetail({ token, alertId }) {
 
                   <div className="pr-profile-grid">
                     <DetailField
-                      label="Observed value"
-                      value={item.observed_value}
+                      label={item.measured_component ? `Observed ${formatLabel(item.measured_component).toLowerCase()}` : 'Observed value'}
+                      value={measurement(item.observed_value, alert.canonical_unit)}
                     />
 
                     <DetailField
                       label="Baseline value"
                       value={
-                        item.baseline_value ??
-                        'Not recorded'
+                        measurement(item.baseline_value, alert.canonical_unit, 'Not recorded')
                       }
                     />
 
                     <DetailField
                       label="Deviation"
                       value={
-                        item.deviation_value ??
-                        'Not recorded'
+                        measurement(item.deviation_value, alert.canonical_unit, 'Not recorded')
                       }
                     />
 
@@ -397,22 +403,21 @@ export default function AlertDetail({ token, alertId }) {
                       value={item.rule_id}
                     />
 
-                    <DetailField
-                      label="Numeric reading"
-                      value={item.numeric_value}
-                    />
+                    {Number(alert.vital_type_id) !== 1 && (
+                      <DetailField label="Numeric reading" value={measurement(item.numeric_value, alert.canonical_unit)} />
+                    )}
 
                     {item.systolic != null && (
                       <DetailField
                         label="Systolic"
-                        value={item.systolic}
+                        value={measurement(item.systolic, alert.canonical_unit)}
                       />
                     )}
 
                     {item.diastolic != null && (
                       <DetailField
                         label="Diastolic"
-                        value={item.diastolic}
+                        value={measurement(item.diastolic, alert.canonical_unit)}
                       />
                     )}
 
@@ -442,6 +447,10 @@ export default function AlertDetail({ token, alertId }) {
                     />
                   </div>
 
+                  {item.within_current_limits && (
+                    <p>The displayed measurement is within the currently configured threshold limits. Historical rule settings may have differed.</p>
+                  )}
+
                   {item.evidence_details &&
                     Object.keys(
                       item.evidence_details
@@ -462,9 +471,9 @@ export default function AlertDetail({ token, alertId }) {
                                 value !== null &&
                                 typeof value === 'object'
                                   ? JSON.stringify(value)
-                                  : String(
-                                      value ?? 'Not provided'
-                                    )
+                                  : ['threshold', 'low_limit', 'high_limit'].includes(key)
+                                    ? measurement(value, alert.canonical_unit)
+                                    : String(value ?? 'Not provided')
                               }
                             />
                           ))}
@@ -529,7 +538,7 @@ export default function AlertDetail({ token, alertId }) {
 
                       {item.changed_by_clinician_id !=
                         null &&
-                        ` #${item.changed_by_clinician_id}`}
+                        ` ${referenceLabel(item.changed_by_clinician_id, item.clinician_name)}`}
                     </p>
 
                     {item.change_reason && (
@@ -571,7 +580,7 @@ export default function AlertDetail({ token, alertId }) {
                   </div>
 
                   <p>
-                    Clinician #{item.clinician_id}
+                    Clinician {referenceLabel(item.clinician_id, item.clinician_name)}
                   </p>
 
                   <p>

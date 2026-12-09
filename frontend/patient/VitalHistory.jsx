@@ -1,3 +1,4 @@
+import { referenceLabel } from '../shared/clinicalPresentation.js';
 
 import React, { useEffect, useRef, useState } from 'react';
 import { patientApi } from '../shared/patientApi';
@@ -606,7 +607,7 @@ export default function VitalHistory({ token }) {
                   {detail.device_id != null && (
                     <tr>
                       <th>Device ID</th>
-                      <td>{detail.device_id}</td>
+                      <td>{referenceLabel(detail.device_id, detail.device_name)}</td>
                     </tr>
                   )}
 

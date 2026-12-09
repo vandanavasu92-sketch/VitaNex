@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from backend.auth.security import get_current_clinician, get_current_patient
 from backend.auth.clinical_security import get_current_actor
 from backend.db.connection import get_api_connection
-from backend.services.patient_messages import describe_demo_follow_up, fetch_patient_notifications
+from backend.services.patient_messages import describe_demo_follow_up, fetch_notifications, fetch_patient_notifications
 from backend.schemas.clinical import (
     AlertStatusChange, ClinicalReviewCreate, ClinicalNoteCreate,
     AlertRuleCreate,
@@ -532,9 +532,11 @@ def get_alert_detail(alert_id: int, clinician_id: int = Depends(get_current_clin
         _clinician_context(cur, clinician_id)
         cur.execute(
             """SELECT a.*, p.first_name || ' ' || p.last_name AS patient_name,
-                      vt.vital_name, r.rule_type, r.measured_component,
+                      vt.vital_name, vt.canonical_unit, r.rule_type, r.measured_component,
+                      c.first_name || ' ' || c.last_name AS clinician_name,
                       r.low_limit, r.high_limit, r.rule_parameters
                FROM alert a JOIN patient p ON p.patient_id=a.patient_id
+               LEFT JOIN clinician c ON c.clinician_id=a.clinician_id
                JOIN vital_type vt ON vt.vital_type_id=a.vital_type_id
                JOIN alert_rule r ON r.rule_id=a.primary_rule_id
                WHERE a.alert_id=%s""", (alert_id,)
@@ -546,21 +548,54 @@ def get_alert_detail(alert_id: int, clinician_id: int = Depends(get_current_clin
             """SELECT e.evidence_id, e.reading_id, e.rule_id, e.evidence_type,
                       e.observed_value, e.baseline_value, e.deviation_value,
                       e.evidence_details, e.evaluated_at, vr.recorded_at,
-                      vr.numeric_value, vr.raw_value, bp.systolic, bp.diastolic
-               FROM alert_evidence e LEFT JOIN vital_reading vr ON vr.reading_id=e.reading_id
-               LEFT JOIN blood_pressure_detail bp ON bp.reading_id=e.reading_id
+                      vr.numeric_value, vr.raw_value, bp.systolic, bp.diastolic,
+                      r.measured_component,
+                      COALESCE((
+                          e.evidence_type = 'THRESHOLD' AND r.rule_type = 'THRESHOLD' AND rp.plan_id IS NOT NULL
+                          AND vr.quality_status = 'VALID' AND vr.recorded_at <= e.evaluated_at
+                          AND (NOT COALESCE(e.evidence_details ? 'component', FALSE)
+                               OR e.evidence_details->>'component' IS NOT DISTINCT FROM r.measured_component)
+                          AND observed.value = e.observed_value
+                          AND (r.low_limit IS NOT NULL OR r.high_limit IS NOT NULL)
+                          AND (r.low_limit IS NULL OR observed.value >= r.low_limit)
+                          AND (r.high_limit IS NULL OR observed.value <= r.high_limit)
+                          AND (r.context_type IS NULL OR EXISTS (
+                              SELECT 1 FROM reading_context rc
+                              WHERE rc.reading_id = vr.reading_id AND rc.context_type = r.context_type
+                                AND rc.context_value = r.context_value
+                          ))
+                      ), FALSE) AS within_current_limits
+               FROM alert_evidence e
+               JOIN alert a ON a.alert_id=e.alert_id
+               LEFT JOIN vital_reading vr ON vr.reading_id=e.reading_id
+                   AND vr.patient_id=a.patient_id AND vr.vital_type_id=a.vital_type_id
+               LEFT JOIN blood_pressure_detail bp ON bp.reading_id=vr.reading_id
+               LEFT JOIN alert_rule r ON r.rule_id=e.rule_id AND r.vital_type_id=a.vital_type_id
+               LEFT JOIN monitoring_plan rp ON rp.plan_id=r.plan_id AND rp.patient_id=a.patient_id
+               CROSS JOIN LATERAL (
+                   SELECT CASE r.measured_component
+                       WHEN 'SYSTOLIC' THEN bp.systolic
+                       WHEN 'DIASTOLIC' THEN bp.diastolic
+                       ELSE CASE WHEN a.vital_type_id <> 1 THEN vr.numeric_value END
+                   END AS value
+               ) observed
                WHERE e.alert_id=%s ORDER BY e.evaluated_at DESC""", (alert_id,)
         )
         evidence = cur.fetchall()
         cur.execute(
             """SELECT history_id, previous_status, new_status, changed_at,
-                      changed_by_actor_type, changed_by_clinician_id, change_reason
-               FROM alert_status_history WHERE alert_id=%s ORDER BY changed_at, history_id""", (alert_id,)
+                      changed_by_actor_type, changed_by_clinician_id, change_reason,
+                      c.first_name || ' ' || c.last_name AS clinician_name
+               FROM alert_status_history h
+               LEFT JOIN clinician c ON c.clinician_id=h.changed_by_clinician_id
+               WHERE h.alert_id=%s ORDER BY changed_at, history_id""", (alert_id,)
         )
         history = cur.fetchall()
         cur.execute(
-            """SELECT review_id, clinician_id, reviewed_at, review_outcome, review_summary
-               FROM clinical_review WHERE alert_id=%s ORDER BY reviewed_at DESC""", (alert_id,)
+            """SELECT cr.review_id, cr.clinician_id, reviewed_at, review_outcome, review_summary,
+                      c.first_name || ' ' || c.last_name AS clinician_name
+               FROM clinical_review cr LEFT JOIN clinician c ON c.clinician_id=cr.clinician_id
+               WHERE cr.alert_id=%s ORDER BY reviewed_at DESC""", (alert_id,)
         )
         reviews = cur.fetchall()
         return {'alert': alert, 'evidence': evidence, 'status_history': history, 'reviews': reviews}
@@ -622,6 +657,7 @@ def _fetch_clinical_reviews(
                    a.patient_id,
                    p.first_name || ' ' || p.last_name AS patient_name,
                    cr.clinician_id,
+                   c.first_name || ' ' || c.last_name AS clinician_name,
                    cr.reviewed_at,
                    cr.review_outcome,
                    cr.review_summary,
@@ -630,6 +666,7 @@ def _fetch_clinical_reviews(
                    a.severity AS alert_severity,
                    a.status AS alert_status
                FROM public.clinical_review cr
+               LEFT JOIN public.clinician c ON c.clinician_id=cr.clinician_id
                JOIN public.alert a
                    ON a.alert_id = cr.alert_id
                JOIN public.patient p
@@ -765,12 +802,14 @@ def list_patient_clinical_notes(
                    n.patient_id,
                    p.first_name || ' ' || p.last_name AS patient_name,
                    n.clinician_id,
+                   c.first_name || ' ' || c.last_name AS clinician_name,
                    n.review_id,
                    n.note_type,
                    n.note_text,
                    n.note_details,
                    n.created_at
                FROM public.clinical_note n
+               LEFT JOIN public.clinician c ON c.clinician_id=n.clinician_id
                JOIN public.patient p
                    ON p.patient_id = n.patient_id
                WHERE n.patient_id = %s
@@ -823,7 +862,10 @@ def list_follow_ups(
                ORDER BY f.due_at ASC LIMIT %s OFFSET %s""",
             (patient_id, patient_id, followup_status, followup_status, overdue_only, limit, offset),
         )
-        return cur.fetchall()
+        rows = cur.fetchall()
+        for row in rows:
+            row["display_description"] = describe_demo_follow_up(dict(row))["description"]
+        return rows
 
 
 @router.post('/follow-ups', status_code=201)
@@ -948,7 +990,10 @@ def patient_follow_ups(
                          AND f.due_at < CURRENT_TIMESTAMP
                      )
                  )
-               ORDER BY f.due_at DESC, f.followup_id DESC
+               ORDER BY (f.status = 'OPEN') DESC,
+                        CASE WHEN f.status = 'OPEN' THEN f.due_at END ASC,
+                        CASE WHEN f.status <> 'OPEN' THEN f.due_at END DESC,
+                        f.followup_id DESC
                LIMIT %s OFFSET %s""",
             (
                 patient_id,
@@ -976,43 +1021,14 @@ def list_notifications(
 
         if actor['role'] == 'CLINICIAN':
             _clinician_context(cur, actor['clinician_id'])
-
-            cur.execute(
-                """SELECT n.notification_id,
-                          n.patient_id,
-                          p.first_name || ' ' || p.last_name AS patient_name,
-                          n.notification_type,
-                          n.priority,
-                          n.title,
-                          n.message,
-                          n.status,
-                          n.created_at,
-                          n.sent_at,
-                          n.read_at
-                   FROM notification n
-                   LEFT JOIN patient p
-                     ON p.patient_id = n.patient_id
-                   WHERE n.recipient_clinician_id = %s
-                     AND n.status IN ('SENT', 'READ')
-                     AND (NOT %s OR n.status = 'SENT')
-                   ORDER BY n.sent_at DESC NULLS LAST,
-                            n.notification_id DESC
-                   LIMIT %s OFFSET %s""",
-                (
-                    actor['clinician_id'],
-                    unread_only,
-                    limit,
-                    offset,
-                ),
+            return fetch_notifications(
+                cur, actor['clinician_id'], limit, clinician=True, unread_only=unread_only, offset=offset,
             )
 
-        else:
-            _patient_context(cur, actor['patient_id'])
-            return fetch_patient_notifications(
-                cur, actor['patient_id'], limit, unread_only=unread_only, offset=offset,
-            )
-
-        return cur.fetchall()
+        _patient_context(cur, actor['patient_id'])
+        return fetch_patient_notifications(
+            cur, actor['patient_id'], limit, unread_only=unread_only, offset=offset,
+        )
 
 
 @router.get('/my/notifications')

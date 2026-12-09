@@ -23,7 +23,7 @@ function dashboard(params) {
     trend_patient_id: patientId,
     trend_window: params.get('trend_window') || '7d',
     monitoring_trends: {
-      spo2: { ...series, canonical_unit: '%' },
+      spo2: { ...series, canonical_unit: '%', thresholds: [{ low_limit: 92, high_limit: 100 }] },
       blood_pressure: { ...series, canonical_unit: 'mmHg' },
     },
     monitoring_adherence: {
@@ -74,6 +74,11 @@ test('monitoring patient and window survive racing requests, refresh and adheren
     await expect(patient).toHaveValue('1');
     await expect(window).toHaveValue('7d');
     await expect(charts.getByText('First Patient')).toHaveCount(2);
+    const oxygen = charts.filter({ has: page.getByRole('heading', { name: /Oxygen saturation/ }) });
+    await expect(oxygen.getByText('100%', { exact: true })).toBeVisible();
+    await expect(oxygen.getByText(/Configured limits.*92 %.*100 %/)).toBeVisible();
+    const ticks = (await oxygen.locator('svg text').allTextContents()).filter(value => /^\d+%$/.test(value));
+    expect(Math.max(...ticks.map(value => Number.parseInt(value, 10)))).toBe(100);
 
     const slowRequest = page.waitForRequest(request => request.url().includes('trend_patient_id=2'));
     await patient.selectOption('2');

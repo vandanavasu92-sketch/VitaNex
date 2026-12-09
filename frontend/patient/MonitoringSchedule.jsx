@@ -3,7 +3,8 @@ import React, { useEffect, useState } from 'react';
 import { patientApi } from '../shared/patientApi';
 import './patient.css';
 
-const DAY_MS = 86400000;
+import { DAY_MS, getNextOccurrence, utcMidnight } from '../shared/monitoringSchedule.js';
+import { readableLabel, referenceLabel } from '../shared/clinicalPresentation.js';
 
 const WEEKDAYS = [
   'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
@@ -114,80 +115,6 @@ function formatFrequency(group) {
 
 // Return the UTC midnight timestamp for a calendar date.
 
-function utcMidnight(date) {
-  return Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate()
-  );
-}
-
-// Calculate the next scheduled daily or weekly occurrence.
-
-function getNextOccurrence(schedule, plan, now) {
-  if (!schedule.scheduled_time) return null;
-
-  const today = utcMidnight(now);
-
-  const planStart = plan.start_date
-    ? Date.parse(`${plan.start_date}T00:00:00Z`)
-    : today;
-
-  const planEndExclusive = plan.end_date
-    ? Date.parse(`${plan.end_date}T00:00:00Z`) + DAY_MS
-    : Infinity;
-
-  const effectiveStart = Math.max(today, planStart);
-
-  if (effectiveStart >= planEndExclusive) {
-    return null;
-  }
-
-  // Eight calendar days cover the next weekly occurrence.
-
-  for (let offset = 0; offset <= 7; offset += 1) {
-    const candidateDay = new Date(
-      effectiveStart + offset * DAY_MS
-    );
-
-    const dayTimestamp = candidateDay.getTime();
-
-    if (dayTimestamp >= planEndExclusive) {
-      break;
-    }
-
-    const isoWeekday = candidateDay.getUTCDay() || 7;
-
-    if (schedule.frequency_type === 'SPECIFIC_DAYS') {
-      const allowedDays = (
-        schedule.days_of_week || []
-      ).map(Number);
-
-      if (!allowedDays.includes(isoWeekday)) {
-        continue;
-      }
-    }
-
-    const dateString = candidateDay
-      .toISOString()
-      .slice(0, 10);
-
-    const dueAt = new Date(
-      `${dateString}T${schedule.scheduled_time}Z`
-    );
-
-    if (
-      !Number.isNaN(dueAt.getTime()) &&
-      dueAt.getTime() >= now.getTime() &&
-      dueAt.getTime() < planEndExclusive
-    ) {
-      return dueAt;
-    }
-  }
-
-  return null;
-}
-
 // Format the upcoming occurrence in UTC.
 
 function formatNextDate(date, now) {
@@ -223,10 +150,6 @@ function formatNextDate(date, now) {
 function formatNextCheck(group, plan, now) {
   const today = utcMidnight(now);
 
-  const planStart = plan.start_date
-    ? Date.parse(`${plan.start_date}T00:00:00Z`)
-    : null;
-
   const planEndExclusive = plan.end_date
     ? Date.parse(`${plan.end_date}T00:00:00Z`) + DAY_MS
     : null;
@@ -236,16 +159,6 @@ function formatNextCheck(group, plan, now) {
     today >= planEndExclusive
   ) {
     return 'Plan ended';
-  }
-
-  if (group.frequencyType === 'INTERVAL') {
-    if (planStart !== null && today < planStart) {
-      return `Starts ${plan.start_date}`;
-    }
-
-    return group.expectedSource === 'DEVICE'
-      ? 'Device sync'
-      : 'At assigned interval';
   }
 
   const upcoming = group.schedules
@@ -357,9 +270,22 @@ export default function MonitoringSchedule({ token }) {
         </p>
       </header>
 
+      {!loading && !error && plan && (
+        <section className="vp-panel" aria-labelledby="current-plan-heading">
+          <h2 id="current-plan-heading">{plan.plan_name}</h2>
+          <dl className="pd-detail-grid">
+            <div><dt>Status</dt><dd>{readableLabel(plan.effective_status ?? plan.status)}</dd></div>
+            <div><dt>Assigned clinician</dt><dd>{referenceLabel(plan.assigned_clinician_id, plan.assigned_clinician_name, 'Unavailable')}</dd></div>
+            <div><dt>Start date</dt><dd>{plan.start_date ?? 'Unavailable'}</dd></div>
+            <div><dt>End date</dt><dd>{plan.end_date ?? 'No end date'}</dd></div>
+            <div><dt>Scheduled measurement types</dt><dd>{new Set(groups.flatMap(group => group.schedules.map(schedule => schedule.vital_type_id))).size}</dd></div>
+          </dl>
+        </section>
+      )}
+
       <section className="vp-panel">
 
-        <h2>Upcoming measurements</h2>
+        <h2>Measurement schedule</h2>
 
         {loading && (
           <p role="status">
@@ -435,6 +361,9 @@ export default function MonitoringSchedule({ token }) {
 
                           <td>
                             {group.vitalName}
+                            {group.schedules[0].device_id != null && (
+                              <div className="vp-sub">{referenceLabel(group.schedules[0].device_id, group.schedules[0].device_name)}</div>
+                            )}
                           </td>
 
                           <td>
@@ -467,7 +396,7 @@ export default function MonitoringSchedule({ token }) {
               </div>
 
               <p className="vp-sub">
-                All scheduled times are in UTC.
+                Next checks are calculated from your plan in UTC.
               </p>
             </>
           )}

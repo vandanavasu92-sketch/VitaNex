@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {patientApi} from '../shared/patientApi.js';
 
 const show = v => v == null || v === '' ? 'Not provided' : String(v);
+const utcDate = v => v ? new Date(v).toLocaleDateString(undefined, {timeZone:'UTC',month:'short',day:'numeric',year:'numeric'}) : '—';
 const date = v => v ? new Date(v.length === 10 ? `${v}T00:00:00` : v).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : '—';
 function Detail({label,value}) {return <div className="pd-detail"><dt>{label}</dt><dd>{show(value)}</dd></div>;}
 export default function PatientProfile({token,onPatientLoaded}) {
@@ -32,7 +33,7 @@ export default function PatientProfile({token,onPatientLoaded}) {
     {success && <div className="pd-notice" role="status">{success}</div>}
     {!profile ? (!error && <p role="status">Loading profile…</p>) : <>
       <section className="pd-card pd-profile-card"><h2>Personal information</h2><dl className="pd-detail-grid">
-        <Detail label="Patient ID" value={profile.patient_id}/><Detail label="First name" value={profile.first_name}/><Detail label="Last name" value={profile.last_name}/><Detail label="Date of birth" value={date(profile.date_of_birth)}/><Detail label="Account status" value={profile.account_status}/><Detail label="Member since" value={date(profile.created_at)}/>
+        <Detail label="Patient ID" value={profile.patient_id}/><Detail label="First name" value={profile.first_name}/><Detail label="Last name" value={profile.last_name}/><Detail label="Date of birth" value={date(profile.date_of_birth)}/><Detail label="Account status" value={profile.account_status}/><Detail label="Member since (UTC)" value={utcDate(profile.created_at)}/>
       </dl></section>
       <section className="pd-card pd-profile-card"><div className="pd-page-toolbar"><h2>Contact information</h2>{!editing && <button onClick={begin}>Edit contact information</button>}</div>
         {!editing ? <dl className="pd-detail-grid"><Detail label="Email address" value={profile.email}/><Detail label="Phone number" value={profile.phone}/></dl> : <form className="pd-profile-form" onSubmit={save}>
