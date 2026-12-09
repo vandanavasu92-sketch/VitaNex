@@ -490,3 +490,46 @@ button {
     font-size: 12px;
   }
 }
+/* Consistent desktop background and bottom-aligned features. */
+@media (hover: hover) and (pointer: fine) {
+  .auth-page {
+    background-image: url('./assets/login-connected-care.png');
+    background-size: cover;
+    background-position: center bottom;
+    background-repeat: no-repeat;
+  }
+
+  .auth-hero {
+    background-image: none;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: clamp(24px, 5vh, 50px);
+  }
+
+  .auth-hero::after {
+    background: none;
+  }
+
+  .auth-features {
+    display: flex;
+    flex-direction: column;
+    margin-top: auto;
+    margin-bottom: 0;
+    padding-top: 20px;
+    align-self: flex-start;
+    width: auto;
+    max-width: 100%;
+    gap: clamp(8px, 1.3vh, 12px);
+  }
+
+  .auth-feature {
+    font-size: clamp(13px, 1.1vw, 18px);
+    gap: clamp(9px, 1vw, 17px);
+  }
+
+  .auth-feature-icon {
+    width: clamp(28px, 2.8vw, 47px);
+    height: clamp(28px, 2.8vw, 47px);
+    flex-shrink: 0;
+  }
+}
