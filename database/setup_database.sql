@@ -30,3 +30,4 @@
 \ir migrations/simulated_device_sync.sql
 \ir migrations/upcoming_reading_notification_integrity.sql
 \ir migrations/simulation_write_expiration.sql
+\ir migrations/patient_reading_evaluation.sql
