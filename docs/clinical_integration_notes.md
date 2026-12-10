@@ -28,7 +28,7 @@
 - Patient follow-ups remain read-only.
 - No new database tables or schema migrations introduced.
 
-### Team integration requirements
+### Historical team integration requirements (December 7)
 
 - Review shared routing and API changes.
 - Confirm terminal-state and inactive-plan editing policies.
@@ -36,3 +36,24 @@
 - Run combined regression after branch integration.
 - Coordinate deployment collectively.
 - Do not transfer local test mutations to shared databases.
+
+## Final clinical integration checkpoint (December 9, 2026)
+
+The clinical portal is integrated into main. The December 7 combined regression is documented in [integration results](../tests/INTEGRATION_README.md); the earlier requirements above are retained as historical integration safeguards, not a list of unimplemented screens.
+
+| Change | Implementation and rationale |
+|---|---|
+| Patient record | Four independently expandable sections keep the profile visible and reduce initial information density. Existing device, monitoring, vital and clinical-history components are retained. |
+| Vital trends | Chart-only null points interrupt lines across gaps greater than seven days. This is a visualization convention, not a clinical threshold or schedule-based missing-reading rule. Stored measurements are unchanged. |
+| Placeholder removal | Obsolete pending device and monitoring API messages were removed; existing integrated components remain. |
+| Clinical Overview | Only the first two priority alerts are displayed, preserving existing ordering and full-queue navigation. The existing grid aligns the cards. |
+
+Patient record changes were merged through PR #27 (`222fcfb`). The supplied dashboard and patient-record screenshots show the revised layouts. Documentation commit `6f4eb45` includes the updated [clinical guide](clinical_guide.md) and [illustrated guide](clinician_user_guide.pdf). No database or backend changes are required for these frontend fixes.
+
+### Clinical QA checkpoint — December 9, 2026
+
+All eight assigned clinical QA categories were reported passing by the clinician tester: alert lifecycle; reviews and notes; follow-up management; monitoring plans and schedules; invalid input and device compatibility; notification filtering and read status; role-based access; and regression. No functional bugs were reported. The local automated regression output records 243 passing tests, 264 passing subtests, 11 passing Wellness tests and a successful production build. See [clinical runbook](clinical_runbook.md#december-9-2026--clinical-qa-results) for the command, results and limitations.
+
+### Release boundaries
+
+The live URL is https://vitanex-h2ze.onrender.com. Live clinician navigation was reported successful; the precise revision and environment for the manual mutation and negative tests were not recorded. Final regression following the teammate's consolidated deployment fixes, both demo logins and hosted worker scheduling remain to be confirmed. Further mutation and invalid-request tests must use an isolated synthetic database. The standalone monitoring expiry worker script was excluded from the latest pytest run. The monitoring-expiry decision above remains unchanged; prior lifecycle coverage does not establish every post-end-date alert scenario. External email/SMS delivery and durable worker checkpointing remain future improvements. The non-blocking frontend bundle-size warning is retained as an optimization opportunity. Keep historical benchmark and test results tied to their original environments and revisions.

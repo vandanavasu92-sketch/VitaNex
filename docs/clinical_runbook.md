@@ -6,13 +6,16 @@ The clinical workflow API is registered in `backend/main.py`. The alert evaluato
 
 ## 1. Install dependencies
 
-Use the existing virtual environment and project requirements. Do not replace the team's `.env`.
+Use the existing virtual environment and project requirements. Do not replace the team's `.env`. Before running any tests or workers, confirm the effective connection targets a disposable local database, not Neon or shared demo data.
 
 ```bash
 python -m pip install -r requirements.txt
 python -m compileall -q backend tests
-python -m unittest discover -s tests/backend -v
+python -m pip install -r requirements-test.txt
+python -m pytest tests/backend tests/data --ignore=tests/backend/test_monitoring_expiry_workers.py -q
 ```
+
+The standalone monitoring-expiry worker script is excluded from this pytest command; it requires its own isolated local database and interactive verification. See the integration guide for separate suites.
 
 ## 2. Apply the database schema
 
@@ -98,18 +101,7 @@ python -m backend.services.run_workers
 
 Only run `data/generators/clinical_demo_data.sql` against a disposable database after the upstream patient, plan, schedule, and valid-reading data are loaded. The script has target-count checks and rolls back if prerequisites are not met. Do not remove those checks to force a successful load.
 
-```bash
-python - <<'PY'
-from pathlib import Path
-
-text = Path("docs/clinical_runbook.md").read_text()
-fences = [line for line in text.splitlines() if line.strip().startswith("```")]
-
-print("Code fence count:", len(fences))
-print("Balanced:", len(fences) % 2 == 0)
-print("Worker command present:", "python -m backend.services.run_workers\n```" in text)
-PY
-```
+For a complete reproducible synthetic load, follow [the synthetic data guide](phase2_synthetic_data_guide.md).
 
 ## 7. Frontend integration
 
@@ -118,11 +110,11 @@ through frontend/App.jsx.
 
 Use the existing team environment and API proxy configuration.
 
-Build from the frontend directory using npm run build.
+From the repository root, run `npm --prefix frontend ci`, `npm --prefix frontend run build` and `npm --prefix frontend run dev` with the API running on port 8000. The Vite development proxy forwards `/api` to that port.
 
 ## December 3, 2026 integration checkpoint
 
-The isolated full integration run reported Phase 4: 7/7, Phase 5: 8/8 and notification security: 1/1. See [integration guide](../tests/INTEGRATION_README.md) for setup, evidence and limitations. The earlier SQL and clinical schema results above are historical, not reruns from this checkpoint. The frontend, performance and deployment completion criteria below remain separate.
+The isolated full integration run reported Phase 4: 7/7, Phase 5: 8/8 and notification security: 1/1. See [integration guide](../tests/INTEGRATION_README.md) for setup, evidence and limitations. The earlier SQL and clinical schema results above are historical, not reruns from this checkpoint. This historical checkpoint predates the final frontend and performance integration.
 
 ## Completion criteria
 
@@ -149,13 +141,53 @@ Branch: feature/clinical-portal
 The previous database integration results are historical.
 They were not rerun during this checkpoint.
 
-### Outstanding verification
+### Final integration and release checkpoint — December 9, 2026
 
-- Final cancellation and notification HTTP test summary not captured.
-- Combined team integration regression remains pending.
-- Additional historical, empty-state and role-specific coverage pending.
-- Production deployment and external notification delivery not verified.
-- Frontend bundle size warning remains non-blocking.
-- Illustrated clinician guide remains pending.
+- The integrated December 7 regression results are recorded in [the integration guide](../tests/INTEGRATION_README.md), including 108 successful browser cases across full and targeted runs, ten intentional skips, and no complete rerun after assertion corrections.
+- Patient record layout and chart gap changes were merged in PR #27 (`222fcfb`, implementation `3ed99f2`). The record has four independently expandable sections; obsolete placeholder panels were removed. Lines are interrupted for consecutive plotted measurements more than seven days apart, without altering stored readings or counts.
+- The Clinical Overview previews at most two priority alerts; the full queue remains available through View alerts. The supplied screenshots confirm the compact dashboard and patient record layouts.
+- The [clinical guide](clinical_guide.md) and [one-page illustrated guide](clinician_user_guide.pdf) are included in documentation commit `6f4eb45`.
+- These UI changes do not require a schema migration or data reload.
 
-All mutation tests must use isolated synthetic databases.
+## December 9, 2026 — clinical QA results
+
+The clinician tester reported successful manual checks in all eight assigned categories. The automated results below are from the supplied local terminal output. The exact tested Git revision, manual test record IDs, and isolation of the manual mutation/negative tests were not recorded; do not interpret this checkpoint as proof that production data remained unchanged.
+
+| Clinical verification category | Result |
+|---|---|
+| Alert lifecycle, history and persistence | PASS (manual report) |
+| Clinical review and note creation | PASS (manual report) |
+| Follow-up assignment, editing, completion and cancellation | PASS (manual report) |
+| Monitoring plan and schedule creation and editing | PASS (manual report) |
+| Invalid input and device compatibility | PASS (manual report) |
+| Notification filters and mark as read | PASS (manual report) |
+| Role-based access and unauthorized patient access | PASS (manual report) |
+| Existing functionality regression | PASS (automated suite below) |
+
+No functional bugs were reported in these checks. Individual negative-request responses and database persistence evidence were not supplied for every category.
+
+### Local automated regression
+
+```bash
+python -m pytest tests/backend tests/data \
+  --ignore=tests/backend/test_monitoring_expiry_workers.py -q \
+  && node --test tests/frontend/wellness.test.mjs \
+  && npm --prefix frontend run build \
+  && git --no-pager diff --cached --check
+```
+
+| Verification | Observed result |
+|---|---|
+| Backend and data tests | 243 passed; 264 subtests passed; 3.30 s |
+| Wellness frontend tests | 11 passed; 0 failed or skipped |
+| Vite production build | Passed; 2,870 modules; 1.28 s |
+| Staged diff whitespace check | No errors reported |
+
+The standalone monitoring expiry worker script was excluded and was not verified by this run. The build emitted a non-blocking chunk-size warning (924.34 kB JavaScript bundle, 261.91 kB gzip); code splitting remains an optimization opportunity. These counts supersede the earlier automated checkpoint for the scope of this command only; historical SQL and browser results remain separate.
+
+### Release verification remaining
+
+- Record the tested commit and confirm the environment used for manual mutation and invalid-request tests with the tester. Use an isolated synthetic database for any further such tests.
+- After the teammate's consolidated fixes are deployed, verify the deployed revision and rerun affected regression checks against the final code; confirm both demo logins and read-only hosted workflows.
+- Confirm hosted worker scheduling and execution with the deployment owner. Do not infer worker operation from the passing suite.
+- If a defect is found, record revision, environment, reproduction steps, expected behavior, actual behavior and sanitized evidence.
