@@ -191,3 +191,24 @@ The standalone monitoring expiry worker script was excluded and was not verified
 - After the teammate's consolidated fixes are deployed, verify the deployed revision and rerun affected regression checks against the final code; confirm both demo logins and read-only hosted workflows.
 - Confirm hosted worker scheduling and execution with the deployment owner. Do not infer worker operation from the passing suite.
 - If a defect is found, record revision, environment, reproduction steps, expected behavior, actual behavior and sanitized evidence.
+
+## Automatic evaluation of patient API submissions
+
+The patient-reading evaluator handles newly committed valid readings of vital types 1–7 submitted as MANUAL or DEVICE. Apply **database/migrations/patient_reading_evaluation.sql** once as the schema/table owner before enabling the API setting. The migration starts with an empty queue, runs transactionally, and is part of fresh setup. Trigger and policy DDL acquire locks on existing tables. Apply it during a quiet period with a short deployment lock timeout. The trigger enqueues only under the authenticated patient role and in the same transaction as the reading, BP details, and context. Existing readings, simulator jobs, and Steps/Sleep are outside this queue.
+
+Provision a dedicated **vitanex_reading_evaluator_login** as LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS. Grant only **vitanex_reading_evaluator** with INHERIT FALSE, SET TRUE, ADMIN FALSE and grant database connectivity. Use the approved credential provisioning path and keep the password out of command arguments, history, logs, and source control. Keep the existing API login and evaluator credentials separate. The migration grants the evaluator only scoped SELECT and function execution. Its claim restricts rule history to the target reading’s patient and vital type. Clinical writes run through owner-owned SECURITY DEFINER functions with fixed search paths and revoked PUBLIC execute.
+
+Configure the API environment with **READING_EVALUATION_ENABLED=true** and secret **READING_EVALUATION_DB_PASSWORD**. The evaluator uses the API's configured host, port, and database. Non-loopback connections require verify-full, channel binding, and an active libpq TLS session. **READING_EVALUATION_SSL_ROOT_CERT** can point to a trusted CA file if the system bundle is unsuitable. With the flag off, a deployed migration still saves jobs for new submissions and the API does not process them. To pause evaluation, disable the flag and restart the API. Pending jobs and clinical history are retained.
+
+After a reading commits, the API attempts that exact job and returns **evaluation_status** as **completed** or **pending** when enabled. Completed includes a valid no-match evaluation. New evidence, open-episode refresh, dispatch of only the newly inserted inbox notifications, and job completion commit together. A qualifying repeat preserves the original trigger timestamp and clinical status. An earlier recorded reading can add evidence without moving the latest trigger backward. A failure rolls back the clinical side effects and leaves the submitted reading intact.
+
+The API lifespan checks up to 10 ready jobs every 15 seconds while awake. Row locks and transaction-bound claims prevent duplicate processing across requests or API instances. Recoverable failures use exponential backoff capped at 15 minutes. A lost connection rolls back the claim. Free web service sleep pauses retries until the API wakes again. Check pending counts, oldest pending age, and retry attempts via the authorized operator after rollout. Keep this configuration separate from the scheduled simulator.
+
+~~~sql
+BEGIN READ ONLY;
+SELECT count(*) FILTER (WHERE completed_at IS NULL) AS pending,
+       min(ready_at) FILTER (WHERE completed_at IS NULL) AS next_ready_at,
+       max(attempts) FILTER (WHERE completed_at IS NULL) AS highest_pending_attempts
+FROM reading_evaluation.job;
+ROLLBACK;
+~~~

@@ -180,6 +180,13 @@ test('schedule forms filter devices and the assigned patient directory keeps ord
       const responses = {
         '/api/clinicians/me': { clinician_id: 1, account_status: 'ACTIVE' },
         '/api/clinicians/patients': patients,
+        '/api/alerts': [
+          { alert_id: 41, patient_id: 12, patient_name: 'A Fixture', vital_name: 'Blood Pressure',
+            severity: 'HIGH', status: 'ACKNOWLEDGED', triggered_at: instant,
+            last_triggered_at: '2026-12-09T15:22:40Z' },
+          { alert_id: 42, patient_id: 12, patient_name: 'A Fixture', vital_name: 'Blood Pressure',
+            severity: 'LOW', status: 'NEW', triggered_at: instant, last_triggered_at: instant },
+        ],
         '/api/clinicians/patients/12/monitoring-plans': [plan],
         '/api/clinicians/patients/12/monitoring-plans/22/schedules': [schedule],
         '/api/clinicians/patients/12/devices': [
@@ -198,6 +205,16 @@ test('schedule forms filter devices and the assigned patient directory keeps ord
     await expect(page.getByText('K Fixture', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /next/i }).click();
     await expect(page.getByText('K Fixture', { exact: true })).toBeVisible();
+
+    await page.goto(`${origin}/clinician/alerts`);
+    const refreshedAlert = page.getByRole('row').filter({
+      has: page.locator('a[href="/clinician/alerts/41"]'),
+    });
+    await expect(refreshedAlert.getByText(/First triggered.*3:22:00 PM UTC/)).toBeVisible();
+    await expect(refreshedAlert.getByText(/Last triggered.*3:22:40 PM UTC/)).toBeVisible();
+    await expect(page.getByText(/Last triggered/)).toHaveCount(1);
+    await expect(refreshedAlert.getByRole('link', { name: 'View details' }))
+      .toHaveAttribute('href', '/clinician/alerts/41');
 
     await page.goto(`${origin}/clinician/monitoring-plans?patient_id=12`);
     await page.getByRole('button', { name: 'Add schedule' }).click();

@@ -12,6 +12,7 @@ from backend.auth.security import (
     get_current_patient,
 )
 from backend.db.connection import get_api_connection
+from backend.services import patient_reading_evaluation
 from backend.auth.access_context import (
     set_patient_context,
     set_patient_access_context,
@@ -393,10 +394,13 @@ def create_vital_reading(
             detail="Reading conflicts with database integrity rules",
         ) from exc
 
-    return {
+    response = {
         "reading_id": reading_id,
         "message": "Vital reading created successfully",
     }
+    if reading.vital_type_id <= 7 and patient_reading_evaluation.enabled():
+        response["evaluation_status"] = patient_reading_evaluation.evaluate_submission(reading_id)
+    return response
 
 @router.get("")
 def get_vital_reading_history(

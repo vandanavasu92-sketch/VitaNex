@@ -11,8 +11,9 @@ from backend.api.monitoring import router as monitoring_router
 from backend.api.devices import router as devices_router
 from backend.api.clinical_workflows import router as clinical_workflows_router
 from backend.api.dashboard import router as dashboard_router
+from backend.services.patient_reading_evaluation import lifespan
 
-app = FastAPI(title="VitaNex API")
+app = FastAPI(title="VitaNex API", lifespan=lifespan)
 
 
 @app.get("/health")

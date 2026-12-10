@@ -51,6 +51,7 @@ function formatDate(value) {
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    second: '2-digit',
   })} UTC`;
 }
 
@@ -429,7 +430,7 @@ export default function AlertsQueue({ token }) {
                     <th scope="col">Vital type</th>
                     <th scope="col">Severity</th>
                     <th scope="col">Status</th>
-                    <th scope="col">Triggered at</th>
+                    <th scope="col">Trigger times</th>
                     <th scope="col">Action</th>
                   </tr>
                 </thead>
@@ -469,7 +470,10 @@ export default function AlertsQueue({ token }) {
                       </td>
 
                       <td>
-                        {formatDate(alert.triggered_at)}
+                        <div>First triggered: {formatDate(alert.triggered_at)}</div>
+                        {alert.last_triggered_at && alert.last_triggered_at !== alert.triggered_at && (
+                          <div>Last triggered: {formatDate(alert.last_triggered_at)}</div>
+                        )}
                       </td>
 
                       <td>
