@@ -24,7 +24,7 @@ def run(db):
         finally:
             db.execute("RESET SESSION AUTHORIZATION")
 
-    def invoke(*, dry_run=False, supervised=True, amount="775.65", age=0, end="2026-12-31", **kwargs):
+    def invoke(*, dry_run=False, supervised=True, amount="775.65", age=0, end="2026-12-25", **kwargs):
         config = {
             "SIMULATION_TARGET": "production",
             "SIMULATION_ENABLED": "true",
@@ -33,8 +33,8 @@ def run(db):
             "SIMULATION_PROJECT_STORAGE_MEASURED_AT": (datetime.now(timezone.utc) - timedelta(seconds=age)).isoformat(),
         }
         # Keep all role checks enabled. Only substitute the local fixture's dedicated
-        # login name and transport to prevent any production connection.
-        with patch.object(simulation, "PRODUCTION_LOGIN", LOGIN):
+        # login name and skip the transport check on the isolated loopback connection.
+        with patch.object(simulation, "PRODUCTION_LOGIN", LOGIN), patch.object(simulation, "require_production_tls"):
             return simulation.execute("incremental", dry_run, config, supervised=supervised,
                                       connect=fixture_connector, **kwargs)
 

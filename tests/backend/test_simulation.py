@@ -3,7 +3,7 @@
 import unittest
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from backend.services.simulation import (
     Configuration,
@@ -68,6 +68,12 @@ class SimulationPlanningTests(unittest.TestCase):
         self.assertEqual(window_start(False, NOW, None, interval), NOW - interval)
         self.assertEqual(window_start(False, NOW, NOW - timedelta(days=30), interval), NOW - 2 * interval)
         self.assertEqual(window_start(False, NOW, NOW - timedelta(hours=9), interval), NOW - timedelta(hours=9))
+
+    def test_incremental_catchup_never_exceeds_24_hours(self):
+        self.assertEqual(
+            window_start(False, NOW, NOW - timedelta(days=4), timedelta(hours=24)),
+            NOW - timedelta(hours=24),
+        )
 
     def test_reading_payloads_and_contexts(self):
         for vital in range(1, 10):
@@ -261,18 +267,18 @@ class ProductionSimulationTests(unittest.TestCase):
 
     def test_production_expiration_is_inclusive_and_cannot_be_extended(self):
         with patch("backend.services.simulation.datetime", wraps=datetime) as clock:
-            clock.now.return_value = datetime(2027, 1, 1, tzinfo=timezone.utc)
+            clock.now.return_value = datetime(2026, 12, 26, tzinfo=timezone.utc)
             for end, code, reason in (
-                ("2026-12-31", 0, "simulation_expired"),
-                ("2027-01-01", 1, "invalid_simulation_configuration"),
+                ("2026-12-25", 0, "simulation_expired"),
+                ("2026-12-26", 1, "invalid_simulation_configuration"),
             ):
                 connect = Mock()
                 status, summary = execute("incremental", False, {**self.env, "SIMULATION_END_DATE": end},
                                           supervised=True, connect=connect)
                 self.assertEqual((status, summary["reason"]), (code, reason))
                 connect.assert_not_called()
-        config = Configuration.from_environment({**self.env, "SIMULATION_END_DATE": "2026-12-31"})
-        self.assertIsNone(config.suspension(datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc), False))
+        config = Configuration.from_environment({**self.env, "SIMULATION_END_DATE": "2026-12-25"})
+        self.assertIsNone(config.suspension(datetime(2026, 12, 25, 23, 59, 59, tzinfo=timezone.utc), False))
 
     def test_supervised_cloud_modes_reuse_batch_and_connector(self):
         for mode, dry_run in (("initial-refresh", False), ("incremental", False), ("incremental", True)):
@@ -298,6 +304,133 @@ class ProductionSimulationTests(unittest.TestCase):
                  patch("builtins.print"):
                 self.assertEqual(main(), 0)
                 run.assert_called_once_with("incremental", dry_run, self.env, supervised=tty)
+
+
+    def test_scheduled_requires_matching_production_context(self):
+        env = {
+            **self.env, "GITHUB_ACTIONS": "true",
+            "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+        }
+        for override in (
+            {"GITHUB_ACTIONS": ""}, {"GITHUB_EVENT_NAME": "repository_dispatch"},
+            {"GITHUB_REF": "refs/heads/other"}, {"SIMULATION_TARGET": "local"},
+            {"SIMULATION_INTERVAL_HOURS": "24"},
+        ):
+            with self.subTest(override=override):
+                connector = Mock()
+                code, summary = execute("scheduled-incremental", False, {**env, **override}, connect=connector)
+                self.assertEqual((code, summary["reason"]), (3, "production_scheduled_context_required"))
+                connector.assert_not_called()
+
+    def test_scheduled_bypasses_only_project_sampling_and_checks_client_tls(self):
+        env = {
+            **self.env, "SIMULATION_PROJECT_STORAGE_MB": "",
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+        }
+        for tls_active in (True, False):
+            with self.subTest(tls_active=tls_active), \
+                 patch("backend.services.simulation.production_connection") as connector, \
+                 patch("backend.services.simulation.run_batch", return_value=None) as batch, \
+                 patch("backend.services.simulation.datetime", wraps=datetime) as clock:
+                clock.now.return_value = NOW
+                connection = connector.return_value.__enter__.return_value
+                connection.pgconn.ssl_in_use = tls_active
+                code, summary = execute("scheduled-incremental", False, env)
+                if tls_active:
+                    self.assertEqual((code, summary["status"]), (0, "success"))
+                    self.assertTrue(summary["client_tls_verified"])
+                    self.assertTrue(batch.call_args.kwargs["scheduled"])
+                    self.assertIsNone(batch.call_args.kwargs["project_storage"])
+                else:
+                    self.assertEqual((code, summary["reason"]), (1, "production_client_tls_required"))
+                    batch.assert_not_called()
+
+    def test_scheduled_preview_does_not_need_switch_or_project_sample(self):
+        env = {
+            **self.env, "SIMULATION_ENABLED": "false",
+            "SIMULATION_PROJECT_STORAGE_MB": "", "GITHUB_ACTIONS": "true",
+            "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+        }
+        with patch("backend.services.simulation.production_connection") as connector, \
+             patch("backend.services.simulation.run_batch", return_value=None) as batch, \
+             patch("backend.services.simulation.datetime", wraps=datetime) as clock:
+            clock.now.return_value = NOW
+            connector.return_value.__enter__.return_value.pgconn.ssl_in_use = True
+            code, summary = execute("scheduled-incremental", True, env)
+        self.assertEqual((code, summary["status"]), (0, "success"))
+        self.assertEqual(batch.call_args.args[2:4], (False, True))
+        self.assertIsNone(batch.call_args.kwargs["project_storage"])
+
+    def test_manual_dispatch_rejects_every_production_write_mode(self):
+        env = {
+            **self.env, "SIMULATION_ENABLED": "true",
+            "VITANEX_SCHEDULED_SIMULATION_MODE": "write",
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/main",
+        }
+        for mode in ("scheduled-incremental", "incremental", "initial-refresh"):
+            with self.subTest(mode=mode):
+                connector = Mock()
+                code, summary = execute(mode, False, env,
+                                        supervised=mode != "scheduled-incremental", connect=connector)
+                self.assertEqual((code, summary["reason"]), (3, "production_manual_dispatch_read_only"))
+                connector.assert_not_called()
+
+    def test_manual_dispatch_preview_requires_default_branch_and_unexpired_cutoff(self):
+        env = {
+            **self.env, "SIMULATION_ENABLED": "false",
+            "VITANEX_SCHEDULED_SIMULATION_MODE": "write",
+            "SIMULATION_END_DATE": "2026-12-25", "SIMULATION_PROJECT_STORAGE_MB": "",
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/main",
+        }
+        for ref, now, expected in (
+            ("refs/heads/main", NOW, None),
+            ("refs/heads/topic", NOW, "production_scheduled_context_required"),
+            ("refs/tags/release", NOW, "production_scheduled_context_required"),
+            ("refs/heads/main", datetime(2026, 12, 26, tzinfo=timezone.utc), "simulation_expired"),
+        ):
+            with self.subTest(ref=ref, now=now), \
+                 patch("backend.services.simulation.production_connection") as connector, \
+                 patch("backend.services.simulation.run_batch", return_value=None) as batch, \
+                 patch("backend.services.simulation.datetime", wraps=datetime) as clock:
+                clock.now.return_value = now
+                connector.return_value.__enter__.return_value.pgconn.ssl_in_use = True
+                code, summary = execute("scheduled-incremental", True, {**env, "GITHUB_REF": ref})
+                if expected is None:
+                    self.assertEqual((code, summary["status"]), (0, "success"))
+                    self.assertEqual(batch.call_args.args[2:4], (False, True))
+                    self.assertIsNone(batch.call_args.kwargs["project_storage"])
+                else:
+                    self.assertEqual(summary["reason"], expected)
+                    connector.assert_not_called()
+
+    def test_scheduled_expired_preview_never_connects_and_cutoff_is_inclusive(self):
+        env = {
+            **self.env, "SIMULATION_END_DATE": "2026-12-25",
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+        }
+        connector = Mock()
+        with patch("backend.services.simulation.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 12, 26, tzinfo=timezone.utc)
+            code, summary = execute("scheduled-incremental", True, env, connect=connector)
+        self.assertEqual((code, summary["reason"]), (0, "simulation_expired"))
+        connector.assert_not_called()
+
+    def test_before_commit_deadline_recheck_rolls_back(self):
+        env = {
+            **self.env, "SIMULATION_END_DATE": "2026-12-25",
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+        }
+        connector = MagicMock()
+        connector.return_value.__exit__.return_value = False
+        before = datetime(2026, 12, 25, 23, 59, 59, tzinfo=timezone.utc)
+        with patch("backend.services.simulation.run_batch", return_value=None), \
+             patch("backend.services.simulation.datetime", wraps=datetime) as clock:
+            clock.now.side_effect = [before, before + timedelta(seconds=1), before + timedelta(seconds=1)]
+            code, summary = execute("scheduled-incremental", False, env, connect=connector)
+        self.assertEqual((code, summary["reason"]), (1, "simulation_expired_during_batch"))
+        self.assertIsNotNone(connector.return_value.__exit__.call_args.args[0])
 
 
 class StorageTests(unittest.TestCase):

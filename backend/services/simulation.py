@@ -1,4 +1,4 @@
-"""Run a finite synthetic batch locally or under production supervision."""
+"""Run a finite synthetic batch locally, under supervision, or on a production schedule."""
 
 import argparse
 import json
@@ -39,7 +39,8 @@ MAX_SLOTS = 6000
 MAX_RULE_EVALUATIONS = 6000
 MAX_OCCURRENCE_EVALUATIONS = 12000
 PRODUCTION_LOGIN = "vitanex_simulation_login"
-PRODUCTION_END_DATE = date(2026, 12, 31)
+PRODUCTION_END_DATE = date(2026, 12, 25)
+PRODUCTION_CUTOFF = datetime.combine(PRODUCTION_END_DATE + timedelta(days=1), datetime.min.time(), timezone.utc)
 
 
 class SimulationError(Exception):
@@ -144,12 +145,17 @@ def production_connection(env):
     )
 
 
+def require_production_tls(conn):
+    if not conn.pgconn.ssl_in_use:
+        raise SimulationError("production_client_tls_required")
+
+
 def window_start(initial, end, checkpoint, interval):
     if initial:
         return end - timedelta(days=7)
     if checkpoint is None:
         return end - interval
-    return max(checkpoint, end - 2 * interval)
+    return max(checkpoint, end - min(2 * interval, timedelta(hours=24)))
 
 
 def build_slots(schedules, start, end, initial):
@@ -239,7 +245,7 @@ def evaluate_clinical_readings(cur, readings, rules, summary):
             summary["notifications_dispatched"] += effects["dispatched"]
 
 
-def run_batch(cur, config, initial, dry_run, summary, storage_provider, *, project_storage=None):
+def run_batch(cur, config, initial, dry_run, summary, storage_provider, *, project_storage=None, scheduled=False):
     if dry_run:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     cur.execute("SET LOCAL search_path = pg_catalog, public, pg_temp")
@@ -303,6 +309,25 @@ def run_batch(cur, config, initial, dry_run, summary, storage_provider, *, proje
         return "database_execution_disabled"
     if initial and state["initial_end"] is not None:
         return "initial_refresh_already_completed"
+    if scheduled:
+        cur.execute("""
+            SELECT expires_at, EXISTS (
+                SELECT 1 FROM pg_trigger
+                WHERE tgrelid = 'simulation.execution_control'::regclass
+                  AND tgname = 'simulation_commit_deadline' AND tgenabled IN ('O', 'A')
+                  AND tgdeferrable AND tginitdeferred
+            ) AS commit_guard_enabled
+            FROM simulation.execution_control WHERE singleton
+        """)
+        deadline = cur.fetchone()
+        if not deadline or not deadline["commit_guard_enabled"] or not deadline["expires_at"] <= PRODUCTION_CUTOFF:
+            return "database_expiration_guard_required"
+        summary["database_expiration_utc"] = deadline["expires_at"].isoformat()
+        if end >= deadline["expires_at"]:
+            return "simulation_expired"
+        if (state["initial_end"] is None or state["incremental_end"] is None
+                or state["incremental_end"] < state["initial_end"]):
+            return "production_checkpoint_required"
 
     checkpoint = state["incremental_end"]
     start = window_start(initial, end, checkpoint, config.interval)
@@ -383,7 +408,7 @@ def run_batch(cur, config, initial, dry_run, summary, storage_provider, *, proje
     storage_checked_at = datetime.now(timezone.utc)
     metrics, reason = storage_decision(sample, storage_checked_at, growth, config.warning_mb, config.stop_mb)
     summary.update(metrics)
-    if config.target == "production":
+    if config.target == "production" and not scheduled:
         project_metrics, project_reason = project_storage_decision(
             project_storage, storage_checked_at, growth, config.warning_mb, config.stop_mb,
         )
@@ -472,12 +497,25 @@ def execute(mode, dry_run, env, *, supervised=False, connect=None, storage_provi
     )
     exit_code = 0
     try:
-        if mode not in {"initial-refresh", "incremental"}:
+        if mode not in {"initial-refresh", "incremental", "scheduled-incremental"}:
             raise SimulationError("invalid_simulation_mode")
         config = Configuration.from_environment(env)
+        scheduled = mode == "scheduled-incremental"
         reason = config.suspension(started, dry_run)
         project_storage = None
-        if config.target == "production":
+        event = env.get("GITHUB_EVENT_NAME")
+        if config.target == "production" and event == "workflow_dispatch" and not dry_run:
+            reason = "production_manual_dispatch_read_only"
+        elif scheduled:
+            if (supervised or config.target != "production" or config.interval != timedelta(hours=12)
+                    or env.get("GITHUB_ACTIONS") != "true" or event not in {"schedule", "workflow_dispatch"}
+                    or env.get("GITHUB_REF") != "refs/heads/main"):
+                reason = "production_scheduled_context_required"
+            elif config.end_date is None:
+                reason = "end_date_required"
+            elif started.date() > config.end_date:
+                reason = "simulation_expired"
+        elif config.target == "production":
             if not supervised:
                 reason = "production_supervision_required"
             elif not reason:
@@ -492,10 +530,15 @@ def execute(mode, dry_run, env, *, supervised=False, connect=None, storage_provi
         if not reason:
             connection = connect or (production_connection if config.target == "production" else local_connection)
             with connection(env) as conn, conn.cursor() as cur:
+                if config.target == "production":
+                    require_production_tls(conn)
+                    summary["client_tls_verified"] = True
                 reason = run_batch(
                     cur, config, mode == "initial-refresh", dry_run, summary, storage_provider,
-                    project_storage=project_storage,
+                    project_storage=project_storage, scheduled=scheduled,
                 )
+                if not reason and not dry_run and config.suspension(datetime.now(timezone.utc), False):
+                    raise SimulationError("simulation_expired_during_batch")
         if reason:
             summary.update(status="skipped", reason=reason)
             if reason not in {
@@ -521,7 +564,7 @@ def execute(mode, dry_run, env, *, supervised=False, connect=None, storage_provi
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("initial-refresh", "incremental"))
+    parser.add_argument("mode", choices=("initial-refresh", "incremental", "scheduled-incremental"))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--supervised", action="store_true", help="Confirm operator supervision for a production batch.")
     args = parser.parse_args()
