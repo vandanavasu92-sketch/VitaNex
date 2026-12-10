@@ -25,7 +25,7 @@ A valid reading recorded within the grace window can complete or reconcile an oc
 
 Only newly inserted recurring clinical readings within the latest configured interval trigger rule evaluation. Older catch-up readings contribute to trends. The existing alert evaluator reads scoped history for trend, persistence and baseline calculations, including ordinary application-entered readings as context. Only the newly inserted synthetic reading can trigger an alert, and only an enabled rule for its eligible plan and vital type can write evidence. Existing active alerts can be refreshed. The job enforces the existing alert, evidence and notification uniqueness constraints.
 
-The job generates clinical-alert inbox notifications and publishes the IDs returned by its own inserts. Previously pending notifications stay under their existing worker. The simulator does not send missed-reading reminders, follow-up reminders, alert escalations or email. This avoids notifications caused by gaps in synthetic ingestion. The existing workers retain those workflows. Application-entered readings are not sent through the simulator's clinical alert evaluator.
+The job generates clinical-alert inbox notifications and publishes the IDs returned by its own inserts. Previously pending notifications stay under their existing worker. The simulator does not generate upcoming-reading reminders, missed-reading reminders, follow-up reminders, alert escalations or email. Occurrence-linked upcoming reminders are a separate enhancement. This avoids notifications caused by gaps in synthetic ingestion. The existing workers retain those workflows. Application-entered readings are not sent through the simulator's clinical alert evaluator.
 
 ## Provenance, transactions and security
 
@@ -41,7 +41,7 @@ For local runs, the storage provider uses `pg_database_size(current_database())`
 
 The supplied audit frequencies imply an upper bound of 4,746 measurement slots in seven days before checking plan dates, configured weekdays, existing readings and devices. At one occurrence per slot and no initial clinical evaluation, the guard would budget up to **14.84 MB** for that initial batch. The actual preflight will use the selected slots. Recurring clinical growth depends on the number of applicable rules. In the 219-reading allowlist test fixture, the provenance table and its indexes grew by **57,344 bytes**, about 262 bytes per reading including page allocation. The whole small database grew by **442,368 bytes**, including other test fixture changes. These measurements describe the local fixture.
 
-Neon documents branch logical-size limits separately from project storage and consumption metrics. A supervised production initial refresh checks both the SQL database size and an operator-verified project dashboard measurement. It applies the same projected batch growth to each measurement, warns if either reaches 800 MB and suspends if either reaches 850 MB. Production settings can lower these thresholds. Either check can independently suspend the run. The previously observed 773 MB and 14.84 MB estimate imply a projected 787.84 MB, but the invocation needs a fresh measurement and computes its own batch estimate. Compute hours and branch counts are not storage inputs. [Neon storage accounting](https://neon.com/blog/new-usage-based-pricing) · [Neon quota scopes and consumption metrics](https://neon.com/platforms)
+Neon documents branch logical-size limits separately from project storage and consumption metrics. Each supervised production batch checks both the SQL database size and an operator-verified project dashboard measurement. It applies the same projected batch growth to each measurement, warns if either reaches 800 MB and suspends if either reaches 850 MB. Production settings can lower these thresholds. Either check can independently suspend the run. The previously observed 773 MB and 14.84 MB estimate imply a projected 787.84 MB, but the invocation needs a fresh measurement and computes its own batch estimate. Compute hours and branch counts are not storage inputs. [Neon storage accounting](https://neon.com/blog/new-usage-based-pricing) · [Neon quota scopes and consumption metrics](https://neon.com/platforms)
 
 ## Configuration and commands
 
@@ -54,7 +54,7 @@ Supply these variables through a shell or scheduler secret store. The CLI does n
 | `SIMULATION_END_DATE` | Required for writes. Inclusive UTC date in `YYYY-MM-DD` format. |
 | `SIMULATION_STORAGE_WARNING_MB` | `800`. |
 | `SIMULATION_STORAGE_STOP_MB` | `850`. Must be greater than the warning threshold. |
-| `SIMULATION_TARGET` | `local`. The `production` target allows only a supervised `initial-refresh`. |
+| `SIMULATION_TARGET` | `local`. The `production` target requires `--supervised`; `incremental` also requires an interactive terminal on standard input. |
 | `SIMULATION_DB_HOST` | `127.0.0.1`. Also accepts `::1`. Use a direct local database. |
 | `SIMULATION_DB_PORT` | `5432`. |
 | `SIMULATION_DB_NAME` | Local database name. |
@@ -75,13 +75,13 @@ SIMULATION_ENABLED=true .venv/bin/python -m backend.services.simulation initial-
 SIMULATION_ENABLED=true .venv/bin/python -m backend.services.simulation incremental
 ```
 
-The schedule pattern for a future approved UTC incremental scheduler is `0 0,12 * * *`. Production incremental execution requires a reliable automated project-level storage measurement and remains disabled. Each invocation emits a JSON summary with UTC times, eligibility and processing counts, storage and status. Exit 0 means success or an expected no-op such as disabled, expired or overlapping. Exit 3 means suspended by a safeguard or changing eligibility. Exit 1 means a configuration or runtime error. Exit 2 is CLI usage error and exit 130 is interruption.
+The schedule pattern for a future approved UTC incremental scheduler is `0 0,12 * * *`. Unattended production execution remains disabled until a reliable automated project-level storage measurement is available. Each invocation emits a JSON summary with UTC times, eligibility and processing counts, storage and status. Exit 0 means success or an expected no-op such as disabled, expired or overlapping. Exit 3 means suspended by a safeguard or changing eligibility. Exit 1 means a configuration or runtime error. Exit 2 is CLI usage error and exit 130 is interruption.
 
 ## Supervised initial refresh for a new deployment
 
 Use this procedure to reproduce the initial refresh on a newly approved target. The existing Neon production refresh is already complete. Its checkpoint prevents a second initial refresh, and its execution switch is disabled.
 
-The cloud job requires `--supervised` for both preview and execution. Cloud incremental commands suspend before connecting. The job connects to the explicitly configured direct Neon hostname and database with `sslmode=verify-full`, a trusted CA source and `channel_binding=require`. It uses the login `vitanex_simulation_login` and verifies that the login can assume the restricted role without inheriting or administering it. Use a libpq build supporting the connection options below. [PostgreSQL TLS and channel binding settings](https://www.postgresql.org/docs/18/libpq-connect.html)
+The cloud job requires `--supervised` for both preview and execution. Cloud incremental commands without supervision suspend before connecting, including dry runs. An incremental CLI invocation also requires an interactive terminal on standard input. The production date may be shortened, but cannot extend beyond December 31, 2026 UTC. The job connects to the explicitly configured direct Neon hostname and database with `sslmode=verify-full`, a trusted CA source and `channel_binding=require`. It uses the login `vitanex_simulation_login` and verifies that the login can assume the restricted role without inheriting or administering it. Use a libpq build supporting the connection options below. [PostgreSQL TLS and channel binding settings](https://www.postgresql.org/docs/18/libpq-connect.html)
 
 1. As the authorized migration operator, verify the production project, branch, direct hostname and database. Apply only the additive migration once on an approved existing database. In the example, set `PGHOST`, `PGDATABASE` and `PGUSER` explicitly in the operator shell and use a trusted root store or an absolute trusted CA bundle path.
 
@@ -153,8 +153,97 @@ The cloud job requires `--supervised` for both preview and execution. Cloud incr
 
 7. In the operator session, restore the database switch with `UPDATE simulation.execution_control SET enabled = false WHERE singleton;`. Review the JSON summary and checkpoint. Keep cloud scheduling off pending an automated provider-level metric. The Free plan's lack of access to consumption history leaves this manual measurement path as the only supported cloud mode.
 
+## Supervised incremental run on the existing production deployment
+
+This procedure is for a separately approved, operator-attended batch against the existing deployment. Keep automatic execution off. Run from an interactive terminal on the reviewed revision, with command tracing disabled. Use two sessions, one for the authorized database operator and one for the restricted simulation login. Use the existing dedicated login and the approved secret manager. The application owner is only used for operator verification and switch management.
+
+1. In the operator session, verify the exact project, branch, direct hostname and database against the approved deployment. Use the established TLS-verified `psql` connection. Check the switch and current checkpoint, and compare the scoped cohort with the approval record.
+
+   ```sql
+   BEGIN TRANSACTION READ ONLY;
+   SELECT current_database(), current_user;
+   SELECT enabled FROM simulation.execution_control WHERE singleton;
+   SELECT initial_end, incremental_end FROM simulation.checkpoint WHERE singleton;
+   SELECT count(*) AS approved_patients FROM simulation.approved_patient;
+   SELECT count(*) AS in_scope_patients FROM simulation.approved_scope;
+   ROLLBACK;
+   ```
+
+   Verify that the switch is disabled and that the initial refresh checkpoint is present. Investigate discrepancies before proceeding. Do not apply the initial-refresh procedure again on this deployment.
+
+2. In the simulation terminal, use the verified direct hostname and database and the existing dedicated login. If required, set the root certificate variable to an absolute path to a trusted CA bundle.
+
+   ```bash
+   set +x
+   export SIMULATION_TARGET=production SIMULATION_ENABLED=false
+   export SIMULATION_PRODUCTION_DB_USER=vitanex_simulation_login
+   export SIMULATION_PRODUCTION_SSL_ROOT_CERT=system
+   export SIMULATION_END_DATE=2026-12-31 SIMULATION_INTERVAL_HOURS=12
+   export SIMULATION_STORAGE_WARNING_MB=800 SIMULATION_STORAGE_STOP_MB=850
+   read -r -p 'Verified direct Neon hostname: ' SIMULATION_PRODUCTION_DB_HOST
+   read -r -p 'Verified database name: ' SIMULATION_PRODUCTION_DB_NAME
+   read -r -s -p 'Dedicated simulation login password: ' SIMULATION_PRODUCTION_DB_PASSWORD
+   printf '\n'
+   export SIMULATION_PRODUCTION_DB_HOST SIMULATION_PRODUCTION_DB_NAME SIMULATION_PRODUCTION_DB_PASSWORD
+   ```
+
+3. Refresh the correct project's Neon dashboard. Enter its project storage in decimal MB and the actual UTC observation timestamp. Run the read-only preview with the database switch still disabled.
+
+   ```bash
+   read -r -p 'Dashboard project storage in decimal MB: ' SIMULATION_PROJECT_STORAGE_MB
+   read -r -p 'Actual observation time (YYYY-MM-DDTHH:MM:SSZ): ' SIMULATION_PROJECT_STORAGE_MEASURED_AT
+   export SIMULATION_PROJECT_STORAGE_MB SIMULATION_PROJECT_STORAGE_MEASURED_AT
+   .venv/bin/python -m backend.services.simulation incremental --supervised --dry-run
+   ```
+
+   Require `status: success` in the JSON summary. Verify the UTC window, cohort counts, existing and proposed slots, and both SQL and project storage projections. Review any `storage_warning` before deciding whether to proceed. Exit 0 can also indicate a skipped batch. Stale, invalid and missing measurements, or a current or projected value at or above 850 MB from either source, suspend execution. The two-minute clock is checked again after planning. Check `catchup_limited` for downtime beyond the 24-hour catch-up window.
+
+4. Only after separate approval of the preview and write window, the database operator can temporarily open the execution switch. Leave the operator session ready to close it immediately after this attempt.
+
+   ```sql
+   UPDATE simulation.execution_control SET enabled = true WHERE singleton RETURNING enabled;
+   ```
+
+   Refresh the dashboard again and enter a new measurement with its actual observation time. Run one incremental batch in the simulation terminal.
+
+   ```bash
+   read -r -p 'Refreshed project storage in decimal MB: ' SIMULATION_PROJECT_STORAGE_MB
+   read -r -p 'Actual observation time (YYYY-MM-DDTHH:MM:SSZ): ' SIMULATION_PROJECT_STORAGE_MEASURED_AT
+   SIMULATION_ENABLED=true .venv/bin/python -m backend.services.simulation incremental --supervised
+   unset SIMULATION_PRODUCTION_DB_PASSWORD SIMULATION_PROJECT_STORAGE_MB SIMULATION_PROJECT_STORAGE_MEASURED_AT
+   ```
+
+5. Close the write window even if the run fails, is skipped, or is interrupted. In the operator session:
+
+   ```sql
+   UPDATE simulation.execution_control SET enabled = false WHERE singleton RETURNING enabled;
+
+   BEGIN TRANSACTION READ ONLY;
+   SELECT enabled FROM simulation.execution_control WHERE singleton;
+   SELECT initial_end, incremental_end FROM simulation.checkpoint WHERE singleton;
+   ROLLBACK;
+   ```
+
+   Expect `enabled=false`. On success, `initial_end` stays unchanged and `incremental_end` equals the JSON `window_end`. Verify the insertion, occurrence, evidence and notification counts in the summary. For additional verification against the committed batch, use the JSON UTC bounds in the same read-only operator connection:
+
+   ```sql
+   \prompt 'JSON window_start: ' start_at
+   \prompt 'JSON window_end: ' end_at
+   BEGIN TRANSACTION READ ONLY;
+   SELECT v.source, count(*) AS synthetic_readings
+   FROM simulation.reading_origin o JOIN public.vital_reading v USING (reading_id)
+   WHERE o.actionable AND o.due_at >= :'start_at'::timestamptz
+     AND o.due_at < :'end_at'::timestamptz
+   GROUP BY v.source ORDER BY v.source;
+   ROLLBACK;
+   ```
+
+   This provenance count can include earlier committed rows in the same range. If the commit response is lost, verify checkpoint and provenance with the switch closed before seeking approval for a retry. Refresh the dashboard after the run. If no fresh project measurement is available, leave the switch closed. Do not automate this workflow or supply an artificial observation timestamp.
+
+
 ## Verification
 
+- **Supervised incremental** Run `.venv/bin/python tests/backend/run_supervised_simulation_integration.py` against the retained local PostgreSQL 18.7 fixture. It substitutes only the local fixture login name and connector while executing the production gates and real SQL batch, and rolls back its fixture records and checkpoint.
 - **Offline** 221 tests passed, including the supervised production mode, TLS connection configuration, operator measurement validation, independent SQL and project storage checks, and existing simulation and mocked API regressions. Dotenv was disabled and the run used a fixture JWT secret. The cloud tests used mocks and did not open a Neon connection.
 - **PostgreSQL 14.8** The allowlist fixture on local port 55440 passed. It verified registration without approval, reassignment out of scope, the database switch at all four write entry points, dry-run with writes disabled, and enforcement against a stale transaction. It also reran the previous checks for scoped reads and writes, seven-day boundaries, all nine vital types, device skips, ordinary reading preservation, rollback and retry, overlap protection, global matching order and notification deduplication. All three fixtures were retained on local ports 55438, 55439 and 55440.
 - **PostgreSQL 18.7** The official `postgres:18.7` image reported `18.7 (Debian 18.7-1.pgdg13+5)` with server version number `180007`. The complete local setup and simulation integration suite passed. The dedicated login's membership had `INHERIT FALSE`, `SET TRUE` and `ADMIN FALSE`. Checks confirmed that `SET LOCAL ROLE` entered the restricted simulation role for one transaction and that access to the API and service roles was denied. The container and database `vitanex_simulation_test_pg18` were retained on loopback port 55441. No production or benchmark database participated in testing.

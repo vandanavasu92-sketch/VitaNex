@@ -10,6 +10,7 @@ from backend.services.simulation import (
     build_slots,
     execute,
     local_connection,
+    main,
     production_connection,
     reading_payload,
     run_batch,
@@ -119,7 +120,7 @@ class SimulationControlsTests(unittest.TestCase):
         env = {"SIMULATION_ENABLED": "true"}
         self.assertEqual(execute("incremental", False, env, connect=connect)[1]["reason"], "end_date_required")
         env["SIMULATION_TARGET"] = "production"
-        self.assertEqual(execute("incremental", True, env, connect=connect)[1]["reason"], "provider_storage_metric_unavailable")
+        self.assertEqual(execute("incremental", True, env, connect=connect)[1]["reason"], "production_supervision_required")
         connect.assert_not_called()
 
     def test_validation_and_remote_connection_rejection(self):
@@ -188,7 +189,11 @@ class ProductionSimulationTests(unittest.TestCase):
 
     def test_mode_attestation_expiry_and_freshness_guards_precede_connection(self):
         cases = (
-            ("incremental", True, {}, "provider_storage_metric_unavailable"),
+            ("incremental", False, {}, "production_supervision_required"),
+            ("incremental", True, {"SIMULATION_PROJECT_STORAGE_MB": ""}, "storage_metric_unavailable_or_invalid"),
+            ("incremental", True, {"SIMULATION_PROJECT_STORAGE_MEASURED_AT": "2026-12-08T12:27:59Z"},
+             "storage_metric_unavailable_or_invalid"),
+            ("incremental", True, {"SIMULATION_PROJECT_STORAGE_MB": "850"}, "storage_stop_threshold"),
             ("initial-refresh", False, {}, "production_supervision_required"),
             ("initial-refresh", True, {"SIMULATION_END_DATE": "2026-12-07"}, "simulation_expired"),
             ("initial-refresh", True, {"SIMULATION_PROJECT_STORAGE_MB": ""}, "storage_metric_unavailable_or_invalid"),
@@ -254,16 +259,45 @@ class ProductionSimulationTests(unittest.TestCase):
             _, result = execute("initial-refresh", True, {**self.env, key: value}, supervised=True)
             self.assertEqual(result["reason"], "invalid_simulation_configuration")
 
-    def test_supervised_initial_refresh_uses_production_connector(self):
-        with patch("backend.services.simulation.production_connection") as connector, \
-             patch("backend.services.simulation.run_batch", return_value=None) as batch, \
-             patch("backend.services.simulation.datetime", wraps=datetime) as clock:
-            clock.now.return_value = NOW
-            code, result = execute("initial-refresh", False, self.env, supervised=True)
-        self.assertEqual((code, result["status"]), (0, "success"))
-        connector.assert_called_once_with(self.env)
-        self.assertEqual(batch.call_args.args[2:4], (True, False))
-        self.assertEqual(batch.call_args.kwargs["project_storage"].bytes_used, 773_125_000)
+    def test_production_expiration_is_inclusive_and_cannot_be_extended(self):
+        with patch("backend.services.simulation.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2027, 1, 1, tzinfo=timezone.utc)
+            for end, code, reason in (
+                ("2026-12-31", 0, "simulation_expired"),
+                ("2027-01-01", 1, "invalid_simulation_configuration"),
+            ):
+                connect = Mock()
+                status, summary = execute("incremental", False, {**self.env, "SIMULATION_END_DATE": end},
+                                          supervised=True, connect=connect)
+                self.assertEqual((status, summary["reason"]), (code, reason))
+                connect.assert_not_called()
+        config = Configuration.from_environment({**self.env, "SIMULATION_END_DATE": "2026-12-31"})
+        self.assertIsNone(config.suspension(datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc), False))
+
+    def test_supervised_cloud_modes_reuse_batch_and_connector(self):
+        for mode, dry_run in (("initial-refresh", False), ("incremental", False), ("incremental", True)):
+            with self.subTest(mode=mode, dry_run=dry_run), \
+                 patch("backend.services.simulation.production_connection") as connector, \
+                 patch("backend.services.simulation.run_batch", return_value=None) as batch, \
+                 patch("backend.services.simulation.datetime", wraps=datetime) as clock:
+                clock.now.return_value = NOW
+                code, result = execute(mode, dry_run, self.env, supervised=True)
+                self.assertEqual((code, result["status"]), (0, "success"))
+                connector.assert_called_once_with(self.env)
+                self.assertEqual(batch.call_args.args[2:4], (mode == "initial-refresh", dry_run))
+                self.assertEqual(batch.call_args.kwargs["project_storage"].bytes_used, 773_125_000)
+
+    def test_production_incremental_cli_requires_a_terminal_even_with_supervised_flag(self):
+        for tty, dry_run in ((False, False), (False, True), (True, False), (True, True)):
+            args = ["simulation", "incremental", "--supervised"] + (["--dry-run"] if dry_run else [])
+            with self.subTest(tty=tty, dry_run=dry_run), \
+                 patch("backend.services.simulation.sys.argv", args), \
+                 patch("backend.services.simulation.sys.stdin.isatty", return_value=tty), \
+                 patch("backend.services.simulation.os.environ", self.env), \
+                 patch("backend.services.simulation.execute", return_value=(0, {})) as run, \
+                 patch("builtins.print"):
+                self.assertEqual(main(), 0)
+                run.assert_called_once_with("incremental", dry_run, self.env, supervised=tty)
 
 
 class StorageTests(unittest.TestCase):
