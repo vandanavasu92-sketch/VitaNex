@@ -1,10 +1,11 @@
-"""Run a finite synthetic batch locally or a supervised production initial refresh."""
+"""Run a finite synthetic batch locally or under production supervision."""
 
 import argparse
 import json
 import os
 import random
 import re
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -38,6 +39,7 @@ MAX_SLOTS = 6000
 MAX_RULE_EVALUATIONS = 6000
 MAX_OCCURRENCE_EVALUATIONS = 12000
 PRODUCTION_LOGIN = "vitanex_simulation_login"
+PRODUCTION_END_DATE = date(2026, 12, 31)
 
 
 class SimulationError(Exception):
@@ -70,7 +72,10 @@ class Configuration:
                 or not warning.is_finite()
                 or not stop.is_finite()
                 or not 0 < warning < stop
-                or (target == "production" and (warning > 800 or stop > 850))
+                or (target == "production" and (
+                    warning > 800 or stop > 850
+                    or (end_date is not None and end_date > PRODUCTION_END_DATE)
+                ))
             ):
                 raise ValueError
         except (ValueError, InvalidOperation):
@@ -467,13 +472,13 @@ def execute(mode, dry_run, env, *, supervised=False, connect=None, storage_provi
     )
     exit_code = 0
     try:
+        if mode not in {"initial-refresh", "incremental"}:
+            raise SimulationError("invalid_simulation_mode")
         config = Configuration.from_environment(env)
         reason = config.suspension(started, dry_run)
         project_storage = None
         if config.target == "production":
-            if mode != "initial-refresh":
-                reason = "provider_storage_metric_unavailable"
-            elif not supervised:
+            if not supervised:
                 reason = "production_supervision_required"
             elif not reason:
                 project_storage = operator_project_storage(env)
@@ -518,9 +523,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("initial-refresh", "incremental"))
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--supervised", action="store_true", help="Confirm operator supervision for a production initial refresh.")
+    parser.add_argument("--supervised", action="store_true", help="Confirm operator supervision for a production batch.")
     args = parser.parse_args()
-    code, summary = execute(args.mode, args.dry_run, os.environ, supervised=args.supervised)
+    supervised = args.supervised
+    if args.mode == "incremental" and os.environ.get("SIMULATION_TARGET") == "production":
+        supervised = supervised and sys.stdin.isatty()
+    code, summary = execute(args.mode, args.dry_run, os.environ, supervised=supervised)
     print(json.dumps(summary, sort_keys=True))
     return code
 
