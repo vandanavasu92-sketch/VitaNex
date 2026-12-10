@@ -1,266 +1,180 @@
-# VitaNex
+# VitaNex — Remote Patient Monitoring and Clinical Data Platform
 
-**Team Cognix 3.0 | DBMS Course Project**
+**Team Cognix 3.0**
 
-VitaNex is a remote patient-monitoring application designed to help patients record measurements and clinicians review readings, alerts, and follow-up tasks. The application uses PostgreSQL for its relational data model, with an implemented FastAPI backend and a React frontend planned for Phase 6 integration.
+VitaNex is a database backed academic application for recording home measurements, monitoring patient health trends and coordinating clinical follow-up. It integrates a React frontend, FastAPI backend and PostgreSQL database with separate patient and clinician portals.
 
-## Project status
+**Live application:** https://vitanex-h2ze.onrender.com
 
-- **Phase 1:** Local development environment and GitHub repository setup.
-- **Phase 2:** Verified on PostgreSQL 14.8. A fresh install created all 22 tables. The clinical workflow suite passed 64 checks, and the full integration suite passed 62 checks, with zero failures in both suites.
-- **Phase 3:** Synthetic monitoring data generation is available. Loading these CSVs depends on shared patient, clinician, and device data.
-- **Phase 4:** Backend integration: 7/7 check groups passed on December 3, 2026.
-- **Phase 5:** Functional integration: 8/8 check groups passed; notification database security: 1/1 passed. See [integration results](tests/INTEGRATION_README.md).
-- **Phase 6:** Frontend implementation and integration — next. Hosted deployment and performance verification remain pending.
+Academic demonstration using synthetic data only; not intended for clinical use. The hosted application may take time to start. Use the approved demonstration credentials supplied with the final project page; do not use real patient information.
 
-## Development tools
+## User guides and demo access
 
-- Git and VS Code
-- Docker Desktop with PostgreSQL (or an equivalent local PostgreSQL installation)
-- PostgreSQL 14.8 or a compatible version
-- DBeaver or a PostgreSQL query editor (optional)
-- Python for the backend and Node.js for frontend development
+| Role | Demo email | Guide |
+| --- | --- | --- |
+| Patient | amy.powell@vitanex.example | [Illustrated patient guide](docs/patient_guide.pdf) |
+| Clinician | vincent.jones@vitanex.example | [Illustrated clinician guide](docs/clinician_user_guide.pdf) |
 
-Each member runs a **separate local PostgreSQL database**. GitHub stores the project code, not the running database or its Docker volume.
+## Application functionality
 
-## Local environment setup
+| Patient portal | Clinician portal |
+| --- | --- |
+| Home dashboard and vital trends | Clinical overview and priority alerts |
+| Manual and simulated device measurements | Assigned patient search and detailed records |
+| Measurement history and Wellness (steps and sleep) | Vital trends, device history and monitoring adherence |
+| Monitoring plan and device status | Monitoring plan, schedule and clinical alert rule management |
+| Follow-up tasks and notifications | Alert evidence, lifecycle, reviews and clinical notes |
+| Profile and permitted contact updates | Follow-up assignment, editing, completion and cancellation |
 
-Clone the repository, start PostgreSQL, and initialize a fresh database using the setup script.
+Patients access their own records; clinicians access assigned patients. Authentication, authorization and database row-level security enforce role-specific access. Both portals support notifications.
 
-### Step 1. Install and check development tools
+## Architecture and technology
 
-Install **Git**, **VS Code**, and **Docker Desktop** (Docker Desktop must be running). You may use **DBeaver** to inspect the database, but it is optional. Install Python for the backend and Node.js for frontend development.
-
-Open **VS Code → Terminal → New Terminal** (PowerShell on Windows) and check:
-
-```powershell
-git --version
-docker --version
-docker ps
+```text
+Patient / Clinician browser
+          |
+     React + Vite
+          |
+     FastAPI REST API (JWT authentication, Pydantic validation)
+          |
+     PostgreSQL (constraints, indexes, roles, RLS)
+          |
+     Clinical and monitoring workers / scoped synthetic simulation
 ```
 
-If `docker ps` fails, start Docker Desktop and check again. Team members who use PostgreSQL installed directly rather than Docker can follow equivalent `psql` steps, but the commands below assume Docker.
+- Frontend: React, Vite, React Router, Recharts and Lucide icons.
+- Backend: Python, FastAPI, psycopg, Pydantic, JWT and Argon2 password hashing.
+- Database: PostgreSQL 14.8 in local development; Neon PostgreSQL 18.7 used in hosted performance validation.
+- Deployment: Render application and Neon database; GitHub Actions scheduled simulation infrastructure.
+- Testing: pytest, PostgreSQL SQL suites, Node test runner and Playwright.
 
-### Step 2. Clone the team repository
 
-From a folder where you keep class projects:
+## Database and reproducible data
 
-```powershell
-git clone <YOUR_TEAM_REPOSITORY_URL>
+The documented baseline contains 22 core public tables, 3,652,304 records, 1,175,055 vital readings, 1,236,900 scheduled occurrences, 3,000 patients and 60 clinicians. The optimized local database occupied 745,218,851 bytes. These are benchmark snapshot counts, not live totals; corrected clinical seed counts depend on qualifying evidence.
+
+The [final schema](database/setup_database.sql) and [ER diagram](docs/vitanex_erd.mmd) describe the relational model. Synthetic data is generated using Python and loaded in foreign-key order using PostgreSQL COPY. The [synthetic data guide](docs/phase2_synthetic_data_guide.md) and [loading metrics](docs/data_loading_metrics.md) document sources, distributions, table counts, storage and loading times.
+
+## Local setup
+
+### 1. Prerequisites
+
+Install Git, Docker Desktop, Python 3.12 and Node.js compatible with Vite 8 (Node 22.12+ on the Node 22 release line). Start Docker and verify `docker ps` succeeds.
+
+```bash
+git clone https://github.com/vandanavasu92-sketch/VitaNex.git
 cd VitaNex
-code .
+python -m venv .venv
 ```
 
-Replace the placeholder URL with the **actual repository HTTPS/SSH URL** copied from GitHub → **Code**. If `code .` is not available, open the cloned folder manually with **VS Code → File → Open Folder**. Cloning copies the code and scripts, **not** another member's PostgreSQL database.
+Activate the environment: macOS/Linux `source .venv/bin/activate`; Windows PowerShell `.venv\Scripts\Activate.ps1`.
 
-### Step 3. Start PostgreSQL locally
-
-**Option A — Use an existing PostgreSQL Docker container (as on the initial development machine):**
-
-```powershell
-docker ps -a
-# If your PostgreSQL container is stopped:
-docker start <YOUR_CONTAINER_NAME>
-docker ps
+```bash
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-test.txt
+npm --prefix frontend ci
 ```
 
-The original development setup uses `rutgers_postgresql` with **PostgreSQL 14.8**, mapping `localhost:5401` to PostgreSQL's container port `5432`. Your container name and host port may differ. Do not delete an existing container or its volume.
+### 2. Start PostgreSQL
 
-**Option B — Create a new container if you do not already have one:**
+Use a local PostgreSQL Docker container. For a new container, choose a private local password to replace `CHOOSE_LOCAL_PASSWORD` in the following command. Do not commit it.
 
-```powershell
+```bash
 docker volume create vitanex_pgdata
-docker run -d --name vitanex_postgres -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=<CHOOSE_LOCAL_PASSWORD> -p 5401:5432 -v vitanex_pgdata:/var/lib/postgresql/data postgres:14.8
+docker run -d --name vitanex_postgres -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=CHOOSE_LOCAL_PASSWORD -p 5401:5432 -v vitanex_pgdata:/var/lib/postgresql/data postgres:14.8
+docker exec vitanex_postgres pg_isready -U postgres
 ```
 
-Replace `<CHOOSE_LOCAL_PASSWORD>` with your own **local development password** before running the command. Do not commit that password. Use another unused host port if `5401` is taken. This example initializes a fresh container with the default `postgres` database; it **does not** create the separate `vitanex` database or run the project SQL files.
+If using an existing container, substitute its name and host port throughout the instructions. Do not remove existing volumes or databases.
 
-### Step 4. Create the `vitanex` database once
+### 3. Generate and load the database
 
-Use **your actual container name** (shown by `docker ps`) instead of `vitanex_postgres` if different:
-
-```powershell
-docker exec -it vitanex_postgres psql -U postgres -d postgres
+```bash
+python setup_demo_database.py --container vitanex_postgres --database vitanex_phase2_demo
 ```
 
-Inside the PostgreSQL (`psql`) prompt:
+The loader generates core and monitoring CSVs, creates a fresh database, installs the schema, indexes, constraints and security policies, loads the data, seeds clinical workflows and runs validation. It refuses an existing database name. Use a new name for another load; never run against production.
+
+### 4. Configure database access and authentication
+
+Copy `.env.example` to `.env` (macOS/Linux: `cp .env.example .env`; PowerShell: `Copy-Item .env.example .env`). Do not overwrite an existing configuration. Set `DB_HOST=localhost`, `DB_PORT=5401`, `DB_NAME=vitanex_phase2_demo`, `DB_CONTAINER=vitanex_postgres` and `DB_API_USER=vitanex_api` for the example setup.
+
+The schema creates the restricted API role and grants the auth, patient and clinician roles. Set its password interactively:
+
+```bash
+docker exec -it vitanex_postgres psql -U postgres -d vitanex_phase2_demo
+```
+
+At the psql prompt:
 
 ```sql
-\l
-CREATE DATABASE vitanex;
+\password vitanex_api
 \q
 ```
 
-**Only issue `CREATE DATABASE vitanex;` when `\l` confirms that it does not already exist.** For the initial development container, substitute `rutgers_postgresql` for `vitanex_postgres`.
+Set `DB_API_PASSWORD` in `.env` to that password. Generate a private JWT secret with `python -c "import secrets; print(secrets.token_hex(32))"` and set `JWT_SECRET_KEY`. Configure a separate worker login using the [clinical runbook](docs/clinical_runbook.md) if running background processing; never grant the service role to the API login. Keep local demo reset and email-change switches disabled on public deployments.
 
-### Step 5. Verify PostgreSQL connectivity
+### 5. Enable local demo accounts
 
-```powershell
-docker exec vitanex_postgres psql -U postgres -d vitanex -c "SELECT current_database(), version();"
+```bash
+python scripts/setup_clinical_demo_accounts.py --container vitanex_postgres --database vitanex_phase2_demo
 ```
 
-Expected: `current_database` is **`vitanex`**, and the version identifies PostgreSQL. The initial developer used PostgreSQL **14.8**. To view tables later:
+Enter and confirm a temporary password when prompted. Use the patient and clinician email addresses returned by the script and the chosen password. Local synthetic accounts may differ from hosted demo accounts.
 
-```powershell
-docker exec vitanex_postgres psql -U postgres -d vitanex -c "\dt"
+### 6. Run the application
+
+In separate terminals at the repository root (activate the Python environment for the API):
+
+```bash
+python -m uvicorn backend.main:app --reload --port 8000
 ```
 
-Before the merged schema is installed, an empty table list is expected.
-
-### Step 6. Connect from VS Code or DBeaver (optional)
-
-Use these local connection settings, changing them to match your Docker configuration:
-
-| Setting | Example |
-| --- | --- |
-| Database engine | PostgreSQL (not Microsoft SQL Server) |
-| Host | `localhost` |
-| Port | `5401` (host-side port in `docker ps`) |
-| Database | `vitanex` |
-| Username | `postgres` |
-| Password | Your own local password |
-
-Run `SELECT current_database(), version();` to verify that the query editor is connected to the correct database. The VS Code SQL **Run All** notebook button may require a SQL kernel; a kernel is **not required** to execute project scripts from the terminal.
-
-### Step 7. Initialize the schema
-
-Run from the VitaNex repository root in PowerShell. Set `$container` to the container name shown by `docker ps`. Run schema setup once for a fresh `vitanex` database.
-
-```powershell
-$container = "vitanex_postgres"
-docker exec $container mkdir -p /tmp/vitanex-phase2
-docker cp database/. "${container}:/tmp/vitanex-phase2/"
-docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex -f /tmp/vitanex-phase2/setup_database.sql
+```bash
+npm --prefix frontend run dev
 ```
 
-If `psql` is installed locally and your container uses the example host port, you can run:
+Open http://localhost:5173. API documentation is available at http://127.0.0.1:8000/docs. The frontend development proxy forwards `/api` to port 8000.
 
-```powershell
-psql -X -v ON_ERROR_STOP=1 -h localhost -p 5401 -U postgres -d vitanex -f database/setup_database.sql
-```
+For a production frontend build, run `npm --prefix frontend run build`. For background processing, configure the separate worker login and follow the [clinical runbook](docs/clinical_runbook.md) and [simulation guide](docs/incremental_simulation.md). `python -m backend.services.run_workers` runs one cycle, not a scheduler.
 
-### Step 8. Run the Phase 2 verification suites
-
-Use a separate fresh database for each suite. The commands below use the container and setup files from Step 7. Run each command after the previous one succeeds.
-
-**Clinical workflow suite**
-
-```powershell
-docker exec $container createdb -U postgres vitanex_test
-docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f /tmp/vitanex-phase2/setup_database.sql
-docker cp tests/database/test_clinical_workflows.sql "${container}:/tmp/test_clinical_workflows.sql"
-docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_test -f /tmp/test_clinical_workflows.sql
-```
-
-The verified result was **64 passed, 0 failed**. This suite leaves sample rows in its test database.
-
-**Full integration suite**
-
-```powershell
-docker exec $container createdb -U postgres vitanex_full_test
-docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_full_test -f /tmp/vitanex-phase2/setup_database.sql
-docker cp tests/database/phase2_full_integration_test.sql "${container}:/tmp/phase2_full_integration_test.sql"
-docker exec $container psql -X -v ON_ERROR_STOP=1 -U postgres -d vitanex_full_test -f /tmp/phase2_full_integration_test.sql
-```
-
-The verified result was **62 passed, 0 failed**. The expected final `ROLLBACK` removes the test fixture rows.
-
-### Troubleshooting
-
-| Problem | What to check |
-| --- | --- |
-| `docker` command not found | Install/start Docker Desktop and restart terminal |
-| Port `5401` already in use | Choose an available host port, for example `-p 5402:5432`, and use that port in your editor |
-| `container not found` | Use the actual name from `docker ps -a` |
-| `database "vitanex" does not exist` | Connect to `postgres`, list databases, and create `vitanex` once |
-| `relation already exists` | You are running initialization SQL on an existing schema; do not drop tables casually |
-| SQL red squiggles about `IDENTITY` | Make sure the editor uses PostgreSQL, not the MSSQL extension |
-| Notebook says kernel missing | Use the PowerShell + `docker exec ... psql` command instead |
-
-## Database layout
-
-The PostgreSQL database contains **22 tables** covering users, patients, clinicians,
-devices, vital readings, monitoring plans and schedules, alerts, clinical reviews,
-follow-ups, and notifications.
-
-### Entity relationship diagram
-
-The complete entity relationship diagram is maintained in
-[`docs/vitanex_erd.mmd`](docs/vitanex_erd.mmd).
-
-The diagram represents all 22 tables and their 45 foreign-key constraints,
-including optional relationships and one-to-one relationships. It is a
-reference for understanding the database structure; the SQL schema files
-remain the authoritative definitions.
-
-### Database files
+## Repository organization
 
 | Path | Purpose |
 | --- | --- |
-| `database/setup_database.sql` | PostgreSQL setup entry point, run with `psql` |
-| `database/schema/01_core_tables.sql` | Core user, patient, clinician, and device tables |
-| `database/schema/02_vital_readings.sql` | Vital reading tables and measurement types |
-| `database/schema/03_monitoring_schedule.sql` | Monitoring schedules and scheduled occurrences |
-| `database/schema/04_clinical_tables.sql` | Alerts, evidence, reviews, notes, follow-ups, and notifications |
-| `database/indexes/` | Database indexes |
-| `database/constraints/` | Integrity functions, checks, and triggers |
-| `database/security/` | Database roles, grants, and row-level security definitions |
-| `tests/database/` | Database validation, integration, and workflow tests |
+| `backend/` | Authentication, patient and clinician APIs, monitoring and background services |
+| `frontend/` | Patient and clinician React portals |
+| `database/schema/` | Core, vital, monitoring and clinical table definitions |
+| `database/indexes/` | Query indexes |
+| `database/constraints/` | Integrity functions and triggers |
+| `database/security/` | Database roles, grants and row-level security |
+| `data/generators/` | Reproducible synthetic data generation |
+| `data/loaders/` | Data loading scripts |
+| `tests/` | Database, backend, data and frontend tests |
+| `docs/` | User guides and technical documentation |
+| `.github/workflows/` | Automation workflows |
 
-### Important relationship and integrity rules
+## Testing
 
-- Patient and clinician accounts are optional one-to-one relationships with `user_account`.
-- A vital reading may have a corresponding blood pressure detail, sleep session, or step aggregate record.
-- The reading subtype tables use composite foreign keys `(reading_id, vital_type_id)` to ensure that each subtype matches the correct vital reading and measurement type.
-- `vital_reading` uses the composite foreign key `(device_id, patient_id)` to ensure that a device belongs to the patient associated with the reading.
-- Notification constraints enforce exactly one recipient and validate the relationship between notification types and their sources.
-- Monitoring schedule and vital reading constraints enforce consistency between the expected source and device assignment.
-- Four foreign-key relationships use `ON DELETE CASCADE` for reading-dependent detail and context records. The other foreign keys use `ON DELETE NO ACTION`.
+Use isolated local databases for tests that modify data or send invalid requests. See the [integration testing guide](tests/INTEGRATION_README.md) for database fixtures and integration procedures.
 
-The schema also uses primary keys, unique constraints, check constraints, defaults, and timestamp fields to enforce data integrity. The ER diagram focuses on entities and relationships; consult the SQL definitions for the complete constraints and defaults.
-
-Setup creates tables in dependency order, then installs indexes, integrity functions and triggers, and role policies. The schema script for vital readings seeds the nine measurement types.
-
-## Synthetic monitoring data
-
-From the repository root, generate the eight monitoring CSVs:
-
-```powershell
-python -c "from data.generators.generate_dataset import generate_dataset; print(generate_dataset())"
+```bash
+python -m pytest tests/backend tests/data --ignore=tests/backend/test_monitoring_expiry_workers.py -q
+node --test tests/frontend/*.test.mjs
+npm --prefix frontend run build
 ```
 
-The output is written to `data/generated/`. The generator currently assumes patient IDs 1–3,000 belong to clinician ID 1 and uses an empty device list. Reconcile those assumptions with the shared master data before loading these CSVs.
+The standalone monitoring expiry worker script requires separate isolated verification. Do not run mutation tests or seed scripts against hosted demo data. Keep `.env`, database dumps, generated CSVs, virtual environments and dependencies out of public submissions.
 
-## Security and configuration
+## Technical documentation
 
-- `user_account` stores a **password hash**, not a plaintext password. FastAPI implements Argon2 password hashing and verification.
-- The roles and row-level security policies must be tested with restricted database roles, not only the PostgreSQL superuser.
-- Keep real credentials in environment variables or a local `.env` file that is excluded from Git. Use the tracked placeholder `.env.example` as a reference; do not overwrite a configured local `.env`.
-- Do **not** commit database volumes, dumps containing secrets, Python virtual environments, Node dependencies, or generated datasets unless the team explicitly approves a small sample.
+| Resource | Coverage |
+| --- | --- |
+| [Patient portal verification](docs/patient_portal_verification.md) and [integration](docs/patient_portal_integration.md) | Patient workflows and integration |
+| [Monitoring implementation](docs/monitoring_implementation.md) and [API reference](docs/monitoring_api_reference.md) | Devices, readings, schedules and adherence |
+| [Clinical instructions](docs/clinical_guide.md), [runbook](docs/clinical_runbook.md) and [integration](docs/clinical_integration_notes.md) | Alerts, reviews, notes, follow-ups, notifications and worker setup |
+| [Performance report](docs/phase7_performance_report.md) | Application queries, scale experiments, execution plans, timings and optimization trade-offs |
+| [Incremental simulation](docs/incremental_simulation.md) | Scoped simulation, storage safeguards and execution controls |
+| [Patient portal review](docs/patient_portal_review.md) | Data-quality findings and historical synthetic alert remediation limitations |
 
-## Backend setup and integration
-
-Install the dependencies from the repository root:
-
-```powershell
-python -m pip install -r requirements.txt
-python -m pip install -r requirements-test.txt
-```
-
-For a new local configuration, copy `.env.example` to `.env` and replace all credential placeholders. Preserve existing local settings if already configured. The database owner must provision the API login with the approved auth, patient and clinician role memberships, and a separate worker login with `vitanex_service` membership. See [clinical runbook](docs/clinical_runbook.md) for worker provisioning. Do not grant service-role membership to the API login.
-
-Start the local API with `python -m uvicorn backend.main:app --reload`; Swagger is available at `http://127.0.0.1:8000/docs`. A worker cycle can be run with `python -m backend.services.run_workers` after checking the target database. A production scheduler is not configured by these commands.
-
-See [integration testing instructions and results](tests/INTEGRATION_README.md) for isolated test database setup and the December 3 verified results. The final integration run passed 16/16 groups; it is not exhaustive verification of every requirement. No automatic plan status transition is being introduced at this stage.
-
-## Collaboration
-
-Use feature branches and pull requests for changes to shared database scripts and data pipelines.
-
-## Delivery targets
-
-- **December 1, 2026:** Internal application-completion target.
-- **December 9, 2026:** Final project submission and accessible application URL.
-- **December 10, 2026:** Final presentation.
-
-The final application must be hosted so classmates can use it in a browser without a team member's laptop running. The local Docker database is for development, not the public deployment.
+The performance report documents 17 of 23 local queries improving and eight selected Neon queries improving after targeted indexing and occurrence RLS optimization. Historical synthetic alerts may lack qualifying evidence despite the corrected generator. External email/SMS delivery is not implemented. Scheduled production activation and hosted worker operation require deployment verification.
