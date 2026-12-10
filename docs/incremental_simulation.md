@@ -6,13 +6,13 @@ The database requires explicit approval in `simulation.approved_patient` and lim
 
 - The supervised initial refresh completed successfully. The production vital reading count increased from **1,175,056** to **1,179,518**, an increase of **4,462** readings.
 - The approved production allowlist contains **50 synthetic patients** assigned to Vincent Jones, including Amy Powell. The production execution switch is disabled.
-- Automatic 12-hour production execution remains disabled because a reliable automated Neon project-level storage measurement is unavailable.
-- The production storage guard warns at **800 MB** and stops at **850 MB**. The configured expiration date is **December 31, 2026**, inclusive in UTC.
+- At the December 9 preflight, the production execution switch was disabled and no scheduled workflow was active. Scheduled activation requires a separate approval.
+- The production storage guard warns at **800 MB** and stops at **850 MB**. The revised production expiration is **December 25, 2026**, inclusive in UTC.
 
 ## Execution windows
 
 - **Initial refresh** covers the seven days preceding the database execution timestamp. It uses current schedules as measurement templates, including for dates before those schedules took effect. Occurrences always observe the real schedule `effective_from`. Initial readings contribute to trend history and skip actionable alert evaluation.
-- **Recurring job** uses the prior committed endpoint, with a first-run lookback of one interval and a maximum catch-up of two intervals. The default interval is 12 hours. A successful initial refresh seeds the recurring endpoint if one has yet to be set. The recurring job reports when it skips downtime older than the catch-up limit.
+- **Recurring job** uses the prior committed endpoint, with a first-run lookback of one interval and a maximum catch-up of two intervals. The default interval is 12 hours. A successful initial refresh seeds the recurring endpoint if one has yet to be set. The recurring job reports when it skips downtime older than the catch-up limit. Two intervals are capped at 24 hours, even if a manually configured interval is longer than 12 hours.
 - Both windows are half-open and in UTC. Daily and specific-day schedules use the configured UTC time and ISO weekdays (Monday = 1). Interval schedules retain the plan-start anchor. The simulator records measurements at their due time and captures the actual ingestion time from PostgreSQL.
 
 The generator uses the existing numeric, blood pressure, steps, sleep and context generators and validates payloads with the API's measurement schema. A valid existing reading with the expected source and device can satisfy a slot. Interval generation reserves readings recorded before the next interval slot for the earlier slot. The database checks for a suitable reading again immediately before insertion. Application submissions can still arrive independently after that check.
@@ -37,11 +37,11 @@ A deployment operator applies [the migration](../database/migrations/incremental
 
 ## Storage and limits
 
-For local runs, the storage provider uses `pg_database_size(current_database())` and a database measurement timestamp. It checks both current and projected usage in decimal MB (1 MB = 1,000,000 bytes). Missing, invalid or stale data blocks writes. The guard warns at 800 MB and stops at 850 MB by default. The estimate includes 2,048 bytes per proposed reading, 1,024 bytes per potentially affected occurrence, 16,384 bytes per potential rule evaluation, 2,048 bytes per distinct device with proposed readings, and 256,000 bytes of allocation headroom. The fixed per-run limits are 6,000 reading slots, 6,000 rule evaluations and 12,000 occurrence evaluations. Batch processing also uses database timeouts. Concurrent application writes can consume storage after the check.
+The SQL storage provider uses `pg_database_size(current_database())` and a database measurement timestamp. It checks both current and projected usage in decimal MB (1 MB = 1,000,000 bytes). Missing, invalid or stale data blocks writes. The guard warns at 800 MB and stops at 850 MB by default. The estimate includes 2,048 bytes per proposed reading, 1,024 bytes per potentially affected occurrence, 16,384 bytes per potential rule evaluation, 2,048 bytes per distinct device with proposed readings, and 256,000 bytes of allocation headroom. The fixed per-run limits are 6,000 reading slots, 6,000 rule evaluations and 12,000 occurrence evaluations. Batch processing also uses database timeouts. Concurrent application writes can consume storage after the check.
 
 The supplied audit frequencies imply an upper bound of 4,746 measurement slots in seven days before checking plan dates, configured weekdays, existing readings and devices. At one occurrence per slot and no initial clinical evaluation, the guard would budget up to **14.84 MB** for that initial batch. The actual preflight will use the selected slots. Recurring clinical growth depends on the number of applicable rules. In the 219-reading allowlist test fixture, the provenance table and its indexes grew by **57,344 bytes**, about 262 bytes per reading including page allocation. The whole small database grew by **442,368 bytes**, including other test fixture changes. These measurements describe the local fixture.
 
-Neon documents branch logical-size limits separately from project storage and consumption metrics. Each supervised production batch checks both the SQL database size and an operator-verified project dashboard measurement. It applies the same projected batch growth to each measurement, warns if either reaches 800 MB and suspends if either reaches 850 MB. Production settings can lower these thresholds. Either check can independently suspend the run. The previously observed 773 MB and 14.84 MB estimate imply a projected 787.84 MB, but the invocation needs a fresh measurement and computes its own batch estimate. Compute hours and branch counts are not storage inputs. [Neon storage accounting](https://neon.com/blog/new-usage-based-pricing) · [Neon quota scopes and consumption metrics](https://neon.com/platforms)
+Neon documents branch logical-size limits separately from project storage and consumption metrics. Each supervised production batch checks both the SQL database size and an operator-verified project dashboard measurement. It applies the same projected batch growth to each measurement, warns if either reaches 800 MB and suspends if either reaches 850 MB. Production settings can lower these thresholds. Either check can independently suspend the run. Approved scheduled execution uses only the SQL database size and its conservative growth projection. This covers the selected database and leaves total Neon project storage outside the automated guard. The previously observed 773 MB and 14.84 MB estimate imply a projected 787.84 MB, but the invocation needs a fresh measurement and computes its own batch estimate. Compute hours and branch counts are not storage inputs. [Neon storage accounting](https://neon.com/blog/new-usage-based-pricing) · [Neon quota scopes and consumption metrics](https://neon.com/platforms)
 
 ## Configuration and commands
 
@@ -54,7 +54,7 @@ Supply these variables through a shell or scheduler secret store. The CLI does n
 | `SIMULATION_END_DATE` | Required for writes. Inclusive UTC date in `YYYY-MM-DD` format. |
 | `SIMULATION_STORAGE_WARNING_MB` | `800`. |
 | `SIMULATION_STORAGE_STOP_MB` | `850`. Must be greater than the warning threshold. |
-| `SIMULATION_TARGET` | `local`. The `production` target requires `--supervised`; `incremental` also requires an interactive terminal on standard input. |
+| `SIMULATION_TARGET` | `local`. The `production` target supports supervised execution and the explicit `scheduled-incremental` mode. Supervised `incremental` requires an interactive terminal on standard input. |
 | `SIMULATION_DB_HOST` | `127.0.0.1`. Also accepts `::1`. Use a direct local database. |
 | `SIMULATION_DB_PORT` | `5432`. |
 | `SIMULATION_DB_NAME` | Local database name. |
@@ -75,13 +75,13 @@ SIMULATION_ENABLED=true .venv/bin/python -m backend.services.simulation initial-
 SIMULATION_ENABLED=true .venv/bin/python -m backend.services.simulation incremental
 ```
 
-The schedule pattern for a future approved UTC incremental scheduler is `0 0,12 * * *`. Unattended production execution remains disabled until a reliable automated project-level storage measurement is available. Each invocation emits a JSON summary with UTC times, eligibility and processing counts, storage and status. Exit 0 means success or an expected no-op such as disabled, expired or overlapping. Exit 3 means suspended by a safeguard or changing eligibility. Exit 1 means a configuration or runtime error. Exit 2 is CLI usage error and exit 130 is interruption.
+The scheduled workflow runs at **11:47 and 23:47 UTC** during the authorized December window. The scheduler is off until the repository mode variable is set, and the database write switch must be approved separately. Each invocation emits a JSON summary with UTC times, eligibility and processing counts, storage and status. Exit 0 means success or an expected no-op such as disabled, expired or overlapping. Exit 3 means suspended by a safeguard or changing eligibility. Exit 1 means a configuration or runtime error. Exit 2 is CLI usage error and exit 130 is interruption.
 
 ## Supervised initial refresh for a new deployment
 
 Use this procedure to reproduce the initial refresh on a newly approved target. The existing Neon production refresh is already complete. Its checkpoint prevents a second initial refresh, and its execution switch is disabled.
 
-The cloud job requires `--supervised` for both preview and execution. Cloud incremental commands without supervision suspend before connecting, including dry runs. An incremental CLI invocation also requires an interactive terminal on standard input. The production date may be shortened, but cannot extend beyond December 31, 2026 UTC. The job connects to the explicitly configured direct Neon hostname and database with `sslmode=verify-full`, a trusted CA source and `channel_binding=require`. It uses the login `vitanex_simulation_login` and verifies that the login can assume the restricted role without inheriting or administering it. Use a libpq build supporting the connection options below. [PostgreSQL TLS and channel binding settings](https://www.postgresql.org/docs/18/libpq-connect.html)
+The manual cloud job requires `--supervised` for preview and execution. Manual cloud incremental commands without supervision suspend before connecting, including dry runs. An incremental CLI invocation also requires an interactive terminal on standard input. The production date may be shortened and cannot extend beyond December 25, 2026 UTC. The job connects to the explicitly configured direct Neon hostname and database with `sslmode=verify-full`, a trusted CA source and `channel_binding=require`. It uses the login `vitanex_simulation_login` and verifies that the login can assume the restricted role without inheriting or administering it. Use a libpq build supporting the connection options below. [PostgreSQL TLS and channel binding settings](https://www.postgresql.org/docs/18/libpq-connect.html)
 
 1. As the authorized migration operator, verify the production project, branch, direct hostname and database. Apply only the additive migration once on an approved existing database. In the example, set `PGHOST`, `PGDATABASE` and `PGUSER` explicitly in the operator shell and use a trusted root store or an absolute trusted CA bundle path.
 
@@ -119,7 +119,7 @@ The cloud job requires `--supervised` for both preview and execution. Cloud incr
    VALUES (:'approved_id'::bigint) ON CONFLICT DO NOTHING;
    ```
 
-4. Use a separate shell for the simulation login. Set the approved UTC end date in `YYYY-MM-DD` format. The December 9 production deployment uses `2026-12-31`. Use the migration operator's verified direct hostname and database. By default the client uses the trusted system CA roots. Set `SIMULATION_PRODUCTION_SSL_ROOT_CERT` to an absolute trusted CA bundle path if the client requires one.
+4. Use a separate shell for the simulation login. Set the approved UTC end date in `YYYY-MM-DD` format. The revised production release uses `2026-12-25`. Use the migration operator's verified direct hostname and database. By default the client uses the trusted system CA roots. Set `SIMULATION_PRODUCTION_SSL_ROOT_CERT` to an absolute trusted CA bundle path if the client requires one.
 
    ```bash
    export SIMULATION_TARGET=production
@@ -151,7 +151,7 @@ The cloud job requires `--supervised` for both preview and execution. Cloud incr
    unset SIMULATION_PRODUCTION_DB_PASSWORD
    ```
 
-7. In the operator session, restore the database switch with `UPDATE simulation.execution_control SET enabled = false WHERE singleton;`. Review the JSON summary and checkpoint. Keep cloud scheduling off pending an automated provider-level metric. The Free plan's lack of access to consumption history leaves this manual measurement path as the only supported cloud mode.
+7. In the operator session, restore the database switch with `UPDATE simulation.execution_control SET enabled = false WHERE singleton;`. Review the JSON summary and checkpoint. Keep cloud scheduling off until separate authorization for the revised SQL-only mode. Supervised execution still requires the operator measurement.
 
 ## Supervised incremental run on the existing production deployment
 
@@ -178,7 +178,7 @@ This procedure is for a separately approved, operator-attended batch against the
    export SIMULATION_TARGET=production SIMULATION_ENABLED=false
    export SIMULATION_PRODUCTION_DB_USER=vitanex_simulation_login
    export SIMULATION_PRODUCTION_SSL_ROOT_CERT=system
-   export SIMULATION_END_DATE=2026-12-31 SIMULATION_INTERVAL_HOURS=12
+   export SIMULATION_END_DATE=2026-12-25 SIMULATION_INTERVAL_HOURS=12
    export SIMULATION_STORAGE_WARNING_MB=800 SIMULATION_STORAGE_STOP_MB=850
    read -r -p 'Verified direct Neon hostname: ' SIMULATION_PRODUCTION_DB_HOST
    read -r -p 'Verified database name: ' SIMULATION_PRODUCTION_DB_NAME
@@ -238,11 +238,56 @@ This procedure is for a separately approved, operator-attended batch against the
    ROLLBACK;
    ```
 
-   This provenance count can include earlier committed rows in the same range. If the commit response is lost, verify checkpoint and provenance with the switch closed before seeking approval for a retry. Refresh the dashboard after the run. If no fresh project measurement is available, leave the switch closed. Do not automate this workflow or supply an artificial observation timestamp.
+   This provenance count can include earlier committed rows in the same range. If the commit response is lost, verify checkpoint and provenance with the switch closed before seeking approval for a retry. Refresh the dashboard after the run. If no fresh project measurement is available, leave the switch closed. Use the separate scheduled entry point for approved automation. Supply only a real dashboard observation for the supervised workflow.
+
+
+## Scheduled incremental execution
+
+The workflow uses the same planner, restricted writes, clinical side effects and checkpoint as manual incremental execution. Its entry point is `scheduled-incremental`, allowed only for the production target with a 12-hour interval and the GitHub Actions schedule or read-only manual dispatch context on `refs/heads/main`. Scheduled preview and writes both require an already completed initial and incremental checkpoint. The schedule can be delayed or dropped by GitHub, and incremental catch-up is capped at 24 hours. No upcoming-reading reminder generation or retention cleanup is included.
+
+### Required production migration
+
+While the execution switch is disabled, the authorized database owner verifies the production host and database, then applies only [the expiration migration](../database/migrations/simulation_write_expiration.sql) using the existing TLS-verified PostgreSQL 18 operator connection:
+
+```bash
+psql -X -W -v ON_ERROR_STOP=1 -f database/migrations/simulation_write_expiration.sql
+```
+
+For a Docker-based operator connection, use the same approved direct host, `sslmode=verify-full`, trusted CA bundle mounted read-only, and `channel_binding=require`. Pass the migration to `psql -f -` on standard input. Leave credentials in the existing protected input path.
+
+The migration adds a capped `expires_at` policy defaulting to `2026-12-26 00:00:00+00`. It takes the existing simulator advisory lock before changing the execution-control table. The write gate checks the database clock after obtaining both advisory locks. It queues one deferred deadline check per write transaction, including transactions that use a privileged write function without advancing the checkpoint. A late commit through the shipped runner fails and rolls back. The application also checks UTC expiration before writing, before finishing the checkpoint and immediately before commit. The migration changes neither the switch value nor allowlist membership. Fresh database setup includes it.
+
+Verify after migration in a read-only operator transaction:
+
+```sql
+BEGIN TRANSACTION READ ONLY;
+SELECT enabled, expires_at FROM simulation.execution_control WHERE singleton;
+SELECT initial_end, incremental_end FROM simulation.checkpoint WHERE singleton;
+WITH expected(patient_id) AS (SELECT generate_series(34::bigint, 2974::bigint, 60::bigint))
+SELECT ARRAY(SELECT patient_id FROM expected EXCEPT SELECT patient_id FROM simulation.approved_patient) AS missing,
+       ARRAY(SELECT patient_id FROM simulation.approved_patient EXCEPT SELECT patient_id FROM expected) AS unexpected;
+SELECT tgname, tgenabled, tgdeferrable, tginitdeferred
+FROM pg_trigger WHERE tgrelid = 'simulation.execution_control'::regclass
+  AND tgname = 'simulation_commit_deadline';
+ROLLBACK;
+```
+
+Expect a disabled switch, a deadline of December 26 at 00:00 UTC, valid checkpoints, and an enabled initially deferred trigger. Both arrays must be empty against the independently approved 50-ID record. Report discrepancies before activation.
+
+### GitHub Actions setup and activation
+
+1. After release approval, put the reviewed workflow on the default branch. Keep `VITANEX_SCHEDULED_SIMULATION_MODE` unset so the job stays off. Restrict repository workflow editing to trusted maintainers and verify the owner has available GitHub-hosted runner minutes. A private GitHub Free repository uses a repository secret and cannot rely on private environment protection.
+2. Set repository variable `VITANEX_SIMULATION_DB_HOST` to the independently verified direct Neon production endpoint. Set repository secret `SIMULATION_PRODUCTION_DB_PASSWORD` with only the existing dedicated `vitanex_simulation_login` password using the approved provisioning process. The workflow fixes the database to `vitanex` and never needs an owner password, API token or Render credential. The token permission is `contents: read`. Actions are pinned by SHA, checkout does not persist its token, the concurrency group keeps batches from overlapping without canceling running jobs, and the job has a ten-minute timeout.
+3. After the migration and verification, use **Actions → Scheduled incremental simulation → Run workflow**, select `main`, and keep the database switch off. The manual dispatch has no inputs and always runs a read-only preview with `SIMULATION_ENABLED=false`, regardless of the repository mode. The CLI rejects any attempted production write from a manual dispatch before opening a connection. For a preview on the next timer event, set `VITANEX_SCHEDULED_SIMULATION_MODE=preview`. Verify `status: success`, `dry_run: true`, `database_execution_enabled: false`, `client_tls_verified: true`, zero write counters, and the expected UTC window, eligible counts and SQL storage projection. Compare the projected growth with the actual current database size. Review any warning before approving writes. This mode does not use a project-level storage sample.
+4. After separate approval of the canary, verify the allowlist and dashboard storage again. The operator may then open the database switch and set the mode to `write`. The first scheduled batch must report a successful commit and an advanced incremental checkpoint. An unchanged checkpoint after an ambiguous failure can be investigated via the operator procedure above. Do not rerun an old workflow to replace a missed run. Use the current checkpoint and supported catch-up window.
+5. Review warnings, failures, missed jobs, cohort drift and checkpoint progress. A run reaching the 850 MB SQL stop skips the batch. Continue separate dashboard checks for total Neon project storage, which can grow independently. To stop early or after the approved period, unset the workflow mode, disable the database switch as the authorized operator, and remove the Actions credential when no longer needed. The workflow and deadlines prevent scheduled production writes after December 25 even if the mode is left set.
+
+GitHub Actions checks out and runs the simulator directly. No Render redeployment is required for this workflow or for the separately applied database migration. The client verifies the direct endpoint hostname and CA chain, requires SCRAM channel binding, and checks libpq SSL status on the same connection that runs the simulation. `pg_stat_ssl` describes the server-side connection and can report a different hop behind Neon's proxy. Keep the workflow's trusted runner CA bundle and use its sanitized JSON logs. Local tests replace the production transport with a loopback fixture. A production read-only canary is still required to verify runner connectivity and its trust configuration.
 
 
 ## Verification
 
+- **Scheduled incremental** Run `.venv/bin/python tests/backend/run_scheduled_simulation_integration.py` against the existing PostgreSQL 18.7 fixture. It tests the database gate, real deferred commit rejection, SQL storage limits, scope, checkpoint, matches, evidence, inbox and device synchronization. Run the same command with `--manual-preview` to verify a real read-only transaction with the switch disabled, without applying migrations. That test substitutes only the deadline metadata when the retained fixture predates the migration.
 - **Supervised incremental** Run `.venv/bin/python tests/backend/run_supervised_simulation_integration.py` against the retained local PostgreSQL 18.7 fixture. It substitutes only the local fixture login name and connector while executing the production gates and real SQL batch, and rolls back its fixture records and checkpoint.
 - **Offline** 221 tests passed, including the supervised production mode, TLS connection configuration, operator measurement validation, independent SQL and project storage checks, and existing simulation and mocked API regressions. Dotenv was disabled and the run used a fixture JWT secret. The cloud tests used mocks and did not open a Neon connection.
 - **PostgreSQL 14.8** The allowlist fixture on local port 55440 passed. It verified registration without approval, reassignment out of scope, the database switch at all four write entry points, dry-run with writes disabled, and enforcement against a stale transaction. It also reran the previous checks for scoped reads and writes, seven-day boundaries, all nine vital types, device skips, ordinary reading preservation, rollback and retry, overlap protection, global matching order and notification deduplication. All three fixtures were retained on local ports 55438, 55439 and 55440.
