@@ -1,14 +1,25 @@
-from datetime import date
-from typing import Any, Literal
+import json
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from typing import Any, Literal
 
 from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
+    field_validator,
     model_validator,
 )
+
+SCALAR_LIMITS = {
+    2: (20, 300, "bpm"),
+    3: (1, 100, "%"),
+    4: (10, 1000, "mg/dL"),
+    5: (25, 45, "°C"),
+    6: (1, 500, "kg"),
+    7: (1, 100, "breaths/min"),
+}
 
 
 class ReadingContext(BaseModel):
@@ -25,8 +36,8 @@ class BloodPressureDetail(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    systolic: int = Field(gt=0, le=32767, strict=True)
-    diastolic: int = Field(gt=0, le=32767, strict=True)
+    systolic: int = Field(ge=40, le=300, strict=True)
+    diastolic: int = Field(ge=20, le=200, strict=True)
 
     @model_validator(mode="after")
     def validate_blood_pressure(self):
@@ -46,15 +57,20 @@ class StepDetail(BaseModel):
 
     activity_date: date
 
-    total_steps: int = Field(
-        ge=0, le=2147483647, strict=True
-    )
+    total_steps: int = Field(ge=0, le=100000, strict=True)
 
     completeness_status: Literal["PARTIAL", "COMPLETE"]
 
     activity_type: Literal[
         "WALKING", "RUNNING", "MIXED"
     ] | None = None
+
+    @field_validator("activity_date")
+    @classmethod
+    def validate_activity_date(cls, value: date) -> date:
+        if value > datetime.now(timezone.utc).date():
+            raise ValueError("Activity date cannot be in the future (UTC)")
+        return value
 
 
 class SleepDetail(BaseModel):
@@ -71,12 +87,33 @@ class SleepDetail(BaseModel):
 
     @model_validator(mode="after")
     def validate_sleep_interval(self):
-        if self.sleep_end <= self.sleep_start:
+        try:
+            start = self.sleep_start.astimezone(timezone.utc)
+            end = self.sleep_end.astimezone(timezone.utc)
+        except OverflowError:
+            raise ValueError("Sleep timestamps are outside the supported UTC datetime range") from None
+        if end <= start:
             raise ValueError(
                 "Sleep end must be after sleep start"
             )
-
+        if end > datetime.now(timezone.utc):
+            raise ValueError("Sleep timestamps cannot be in the future")
+        if not 60 <= (end - start).total_seconds() <= 86400:
+            raise ValueError("Sleep must last 1–1440 minutes")
         return self
+
+    @field_validator("interruption_details")
+    @classmethod
+    def validate_interruption_details(cls, value):
+        if value is not None:
+            try:
+                json.dumps(value, allow_nan=False)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "Sleep interruption details must contain finite JSON values"
+                ) from None
+        return value
+
 
 class VitalReadingCreate(BaseModel):
     """Request model for manual and simulated device readings."""
@@ -190,15 +227,10 @@ class VitalReadingCreate(BaseModel):
                     "for blood glucose"
                 )
 
-        # Validate oxygen saturation.
-        if (
-            self.vital_type_id == 3
-            and self.numeric_value is not None
-            and self.numeric_value > 100
-        ):
-            raise ValueError(
-                "SpO2 cannot exceed 100 percent"
-            )
+        if self.numeric_value is not None:
+            minimum, maximum, unit = SCALAR_LIMITS[self.vital_type_id]
+            if not minimum <= self.numeric_value <= maximum:
+                raise ValueError(f"Measurement must be between {minimum} and {maximum} {unit}")
 
         # Prevent duplicate context types.
         context_types = [

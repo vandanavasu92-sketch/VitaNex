@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useId } from 'react';
 import { patientApi } from '../shared/patientApi';
 import {
   getCompatibleDevices,
@@ -8,14 +8,29 @@ import {
   STEP_ACTIVITY_TYPES,
   SLEEP_SESSION_TYPES,
   GLUCOSE_RAW_VALUES,
+  SCALAR_MEASUREMENT_LIMITS,
+  BP_MEASUREMENT_LIMITS,
+  STEP_MEASUREMENT_LIMITS,
+  SLEEP_DURATION_LIMITS,
 } from '../shared/vitalRules';
 
 import './patient.css';
 
 function localDateTime() {
   const now = new Date();
-  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  return now.toISOString().slice(0, 16);
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function utcDate(now = new Date()) {
+  return now.toISOString().slice(0, 10);
+}
+
+function rangeText({ min, max, unit }) {
+  return `${min}–${max} ${unit}`;
+}
+
+function numberAttributes({ min, max, step }) {
+  return { type: 'number', min, max, step, required: true };
 }
 
 function initialForm() {
@@ -29,7 +44,7 @@ function initialForm() {
     rawValue: '',
     systolic: '',
     diastolic: '',
-    activityDate: localDateTime().slice(0, 10),
+    activityDate: utcDate(),
     totalSteps: '',
     completenessStatus: 'COMPLETE',
     activityType: '',
@@ -40,137 +55,112 @@ function initialForm() {
   };
 }
 
-function toTimestamp(value, label) {
-  const date = new Date(value);
-
-  if (!value || Number.isNaN(date.getTime())) {
-    throw new Error(`${label} is required.`);
-  }
-
-  return date.toISOString();
-}
-
-function integerValue(value, label, min, max) {
-  const number = Number(value);
-
-  if (
-    value === '' ||
-    !Number.isInteger(number) ||
-    number < min ||
-    number > max
-  ) {
-    throw new Error(`${label} must be an integer from ${min} to ${max}.`);
-  }
-
-  return number;
-}
-
-function buildPayload(form) {
+function validateForm(form, now = new Date()) {
   const vitalTypeId = Number(form.vitalTypeId);
+  const errors = {};
 
-  const payload = {
-    vital_type_id: vitalTypeId,
-    recorded_at: toTimestamp(form.recordedAt, 'Measurement time'),
-    source: form.source,
-    contexts: Object.entries(form.contexts)
-      .filter(([, value]) => value)
-      .map(([type, value]) => ({
-        context_type: type,
-        context_value: value,
-      })),
-  };
-
-  if (new Date(payload.recorded_at).getTime() > Date.now()) {
-    throw new Error('Measurement time cannot be in the future.');
+  function measurement(field, label, limits) {
+    const value = Number(form[field]);
+    const integer = limits.step === 1;
+    if (!form[field]) {
+      errors[field] = `${label} is required.`;
+    } else if (!Number.isFinite(value) || value < limits.min || value > limits.max) {
+      errors[field] = `${label} must be within the supported range of ${rangeText(limits)}.`;
+    } else if (integer ? !Number.isInteger(value) : !/^\d+(\.\d{1,2})?$/.test(form[field])) {
+      errors[field] = integer ? `${label} must be a whole number.`
+        : `${label} must have at most two decimal places.`;
+    }
   }
 
-  if (form.source === 'DEVICE') {
-    if (!form.deviceId) {
-      throw new Error('Please select a compatible device.');
+  function timestamp(field, label) {
+    const value = new Date(form[field]).getTime();
+    if (!form[field] || !Number.isFinite(value)) {
+      errors[field] = `${label} is required.`;
+    } else if (value > now.getTime()) {
+      errors[field] = `${label} cannot be in the future.`;
     }
+    return value;
+  }
 
-    payload.device_id = Number(form.deviceId);
+  timestamp('recordedAt', 'Measurement time');
+  if (form.source === 'DEVICE' && !form.deviceId) {
+    errors.deviceId = 'Please select a compatible device.';
   }
 
   if (vitalTypeId === 1) {
-    const systolic = integerValue(
-      form.systolic, 'Systolic pressure', 1, 32767
-    );
-
-    const diastolic = integerValue(
-      form.diastolic, 'Diastolic pressure', 1, 32767
-    );
-
-    if (systolic <= diastolic) {
-      throw new Error(
-        'Systolic pressure must be greater than diastolic pressure.'
-      );
+    measurement('systolic', 'Systolic pressure', BP_MEASUREMENT_LIMITS.systolic);
+    measurement('diastolic', 'Diastolic pressure', BP_MEASUREMENT_LIMITS.diastolic);
+    if (!errors.systolic && !errors.diastolic && Number(form.systolic) <= Number(form.diastolic)) {
+      errors.systolic = 'Systolic pressure must be greater than diastolic pressure.';
     }
-
-    payload.blood_pressure = { systolic, diastolic };
-
   } else if (vitalTypeId === 8) {
+    measurement('totalSteps', 'Total steps', STEP_MEASUREMENT_LIMITS);
     if (!form.activityDate) {
-      throw new Error('Activity date is required.');
+      errors.activityDate = 'Activity date is required.';
+    } else if (form.activityDate > utcDate(now)) {
+      errors.activityDate = 'Activity date cannot be in the future (UTC).';
     }
+    if (!STEP_COMPLETENESS.includes(form.completenessStatus)) {
+      errors.completenessStatus = 'Select a completeness status.';
+    }
+  } else if (vitalTypeId === 9) {
+    const start = timestamp('sleepStart', 'Sleep start');
+    const end = timestamp('sleepEnd', 'Sleep end');
+    if (!errors.sleepStart && !errors.sleepEnd) {
+      const duration = (end - start) / 60000;
+      if (duration <= 0) {
+        errors.sleepEnd = 'Sleep end must be later than sleep start.';
+      } else if (duration < SLEEP_DURATION_LIMITS.min || duration > SLEEP_DURATION_LIMITS.max) {
+        errors.sleepEnd = `Sleep must last ${rangeText(SLEEP_DURATION_LIMITS)}.`;
+      }
+    }
+  } else if (vitalTypeId === 4 && form.glucoseMode === 'RAW') {
+    if (!GLUCOSE_RAW_VALUES.includes(form.rawValue)) {
+      errors.rawValue = 'Please select HI or LO.';
+    }
+  } else if (SCALAR_MEASUREMENT_LIMITS[vitalTypeId]) {
+    measurement('numericValue', 'Measurement', SCALAR_MEASUREMENT_LIMITS[vitalTypeId]);
+  } else {
+    errors.vitalTypeId = 'Select a supported measurement type.';
+  }
 
+  return errors;
+}
+
+function buildPayload(form) {
+  const [error] = Object.values(validateForm(form));
+  if (error) throw new Error(error);
+
+  const vitalTypeId = Number(form.vitalTypeId);
+  const payload = {
+    vital_type_id: vitalTypeId,
+    recorded_at: new Date(form.recordedAt).toISOString(),
+    source: form.source,
+    contexts: Object.entries(form.contexts)
+      .filter(([, value]) => value)
+      .map(([type, value]) => ({ context_type: type, context_value: value })),
+  };
+
+  if (form.source === 'DEVICE') payload.device_id = Number(form.deviceId);
+  if (vitalTypeId === 1) {
+    payload.blood_pressure = { systolic: Number(form.systolic), diastolic: Number(form.diastolic) };
+  } else if (vitalTypeId === 8) {
     payload.steps = {
       activity_date: form.activityDate,
-      total_steps: integerValue(
-        form.totalSteps, 'Total steps', 0, 2147483647
-      ),
+      total_steps: Number(form.totalSteps),
       completeness_status: form.completenessStatus,
+      ...(form.activityType && { activity_type: form.activityType }),
     };
-
-    if (form.activityType) {
-      payload.steps.activity_type = form.activityType;
-    }
-
   } else if (vitalTypeId === 9) {
-    const sleepStart = toTimestamp(form.sleepStart, 'Sleep start');
-    const sleepEnd = toTimestamp(form.sleepEnd, 'Sleep end');
-
-    if (new Date(sleepEnd) <= new Date(sleepStart)) {
-      throw new Error('Sleep end must be later than sleep start.');
-    }
-
     payload.sleep = {
-      sleep_start: sleepStart,
-      sleep_end: sleepEnd,
+      sleep_start: new Date(form.sleepStart).toISOString(),
+      sleep_end: new Date(form.sleepEnd).toISOString(),
+      ...(form.sessionType && { session_type: form.sessionType }),
     };
-
-    if (form.sessionType) {
-      payload.sleep.session_type = form.sessionType;
-    }
-
-  } else if (
-    vitalTypeId === 4 &&
-    form.glucoseMode === 'RAW'
-  ) {
-    if (!GLUCOSE_RAW_VALUES.includes(form.rawValue)) {
-      throw new Error('Please select HI or LO.');
-    }
-
+  } else if (vitalTypeId === 4 && form.glucoseMode === 'RAW') {
     payload.raw_value = form.rawValue;
-
   } else {
-    const value = Number(form.numericValue);
-
-    if (
-      !/^\d{1,8}(\.\d{1,2})?$/.test(form.numericValue) ||
-      !Number.isFinite(value) ||
-      value <= 0
-    ) {
-      throw new Error(
-        'Enter a positive measurement with up to two decimal places.'
-      );
-    }
-
-    if (vitalTypeId === 3 && value > 100) {
-      throw new Error('SpO₂ cannot exceed 100%.');
-    }
-
-    payload.numeric_value = value;
+    payload.numeric_value = Number(form.numericValue);
   }
 
   return payload;
@@ -310,6 +300,8 @@ function RecentReadings({ vital, readings, loading, error }) {
 
 export default function VitalEntry({ token, onViewHistory }) {
   const [form, setForm] = useState(initialForm);
+  const formId = useId();
+  const fieldErrors = validateForm(form);
   const [vitalTypes, setVitalTypes] = useState([]);
   const [devices, setDevices] = useState([]);
   const [recent, setRecent] = useState(null);
@@ -464,18 +456,31 @@ export default function VitalEntry({ token, onViewHistory }) {
     }
   }
 
-  function inputField(name, label, options = {}) {
+  function inputField(name, label, options = {}, hint) {
+    const issue = form[name] ? fieldErrors[name] : '';
+    const hintId = `${formId}-${name}-hint`;
+    const errorId = `${formId}-${name}-error`;
+    const describedBy = [hint && hintId, issue && errorId].filter(Boolean).join(' ');
+
     return (
-      <Field label={label}>
-        <input
-          {...options}
-          value={form[name]}
-          onChange={(event) =>
-            updateField(name, event.target.value)
-          }
-        />
-      </Field>
+      <div className="vp-field">
+        <Field label={label}>
+          <input
+            {...options}
+            aria-invalid={issue ? true : undefined}
+            aria-describedby={describedBy || undefined}
+            value={form[name]}
+            onChange={(event) => updateField(name, event.target.value)}
+          />
+        </Field>
+        {hint && <small id={hintId} className="vp-field-hint">{hint}</small>}
+        {issue && <small id={errorId} className="vp-field-error" role="alert">{issue}</small>}
+      </div>
     );
+  }
+
+  function measurementField(name, label, limits) {
+    return inputField(name, label, numberAttributes(limits), `Supported range: ${rangeText(limits)}.`);
   }
 
   function selectField(name, label, options, required = false) {
@@ -550,23 +555,8 @@ export default function VitalEntry({ token, onViewHistory }) {
 
                 {vitalTypeId === 1 && (
                   <>
-                    {inputField('systolic', 'Systolic (mmHg)', {
-                      type: 'number',
-                      min: 1,
-                      max: 32767,
-                      step: 1,
-                      placeholder: 'e.g. 120',
-                      required: true,
-                    })}
-
-                    {inputField('diastolic', 'Diastolic (mmHg)', {
-                      type: 'number',
-                      min: 1,
-                      max: 32767,
-                      step: 1,
-                      placeholder: 'e.g. 80',
-                      required: true,
-                    })}
+                    {measurementField('systolic', 'Systolic (mmHg)', BP_MEASUREMENT_LIMITS.systolic)}
+                    {measurementField('diastolic', 'Diastolic (mmHg)', BP_MEASUREMENT_LIMITS.diastolic)}
                   </>
                 )}
 
@@ -607,36 +597,22 @@ export default function VitalEntry({ token, onViewHistory }) {
                 {![1, 8, 9].includes(vitalTypeId) &&
                   !(vitalTypeId === 4 &&
                     form.glucoseMode === 'RAW') &&
-                  inputField(
+                  measurementField(
                     'numericValue',
                     `${selectedVital?.vital_name || 'Measurement'} (${
                       selectedVital?.canonical_unit || 'value'
                     })`,
-                    {
-                      type: 'number',
-                      min: 0.01,
-                      max: vitalTypeId === 3 ? 100 : 99999999.99,
-                      step: 0.01,
-                      required: true,
-                    }
+                    SCALAR_MEASUREMENT_LIMITS[vitalTypeId]
                   )
                 }
 
                 {vitalTypeId === 8 && (
                   <>
                     {inputField('activityDate', 'Activity date', {
-                      type: 'date',
-                      max: localDateTime().slice(0, 10),
-                      required: true,
-                    })}
+                      type: 'date', max: utcDate(), required: true,
+                    }, 'Use the UTC calendar date.')}
 
-                    {inputField('totalSteps', 'Total steps', {
-                      type: 'number',
-                      min: 0,
-                      max: 2147483647,
-                      step: 1,
-                      required: true,
-                    })}
+                    {measurementField('totalSteps', 'Total steps', STEP_MEASUREMENT_LIMITS)}
 
                     {selectField(
                       'completenessStatus',
@@ -657,13 +633,13 @@ export default function VitalEntry({ token, onViewHistory }) {
                   <>
                     {inputField('sleepStart', 'Sleep start', {
                       type: 'datetime-local',
+                      max: localDateTime(),
                       required: true,
                     })}
 
                     {inputField('sleepEnd', 'Sleep end', {
-                      type: 'datetime-local',
-                      required: true,
-                    })}
+                      type: 'datetime-local', max: localDateTime(), required: true,
+                    }, `Supported duration: ${rangeText(SLEEP_DURATION_LIMITS)} per session.`)}
 
                     {selectField(
                       'sessionType',
@@ -772,6 +748,7 @@ export default function VitalEntry({ token, onViewHistory }) {
                   disabled={
                     submitting ||
                     !selectedVital ||
+                    Object.keys(fieldErrors).length > 0 ||
                     (
                       form.source === 'DEVICE' &&
                       compatibleDevices.length === 0

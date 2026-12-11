@@ -78,3 +78,19 @@ export function formatLabel(value) {
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
+// Supported input limits for VitaNex. Patient-specific alert limits are separate.
+export const SCALAR_MEASUREMENT_LIMITS = {
+  2: { min: 20, max: 300, step: 0.01, unit: 'bpm' },
+  3: { min: 1, max: 100, step: 0.01, unit: '%' },
+  4: { min: 10, max: 1000, step: 0.01, unit: 'mg/dL' },
+  5: { min: 25, max: 45, step: 0.01, unit: '°C' },
+  6: { min: 1, max: 500, step: 0.01, unit: 'kg' },
+  7: { min: 1, max: 100, step: 0.01, unit: 'breaths/min' },
+};
+
+export const BP_MEASUREMENT_LIMITS = {
+  systolic: { min: 40, max: 300, step: 1, unit: 'mmHg' },
+  diastolic: { min: 20, max: 200, step: 1, unit: 'mmHg' },
+};
+export const STEP_MEASUREMENT_LIMITS = { min: 0, max: 100000, step: 1, unit: 'steps/day' };
+export const SLEEP_DURATION_LIMITS = { min: 1, max: 1440, unit: 'minutes' };

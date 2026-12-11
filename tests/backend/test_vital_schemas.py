@@ -1,5 +1,6 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from pydantic import ValidationError
 
@@ -17,6 +18,54 @@ class VitalReadingSchemaTests(unittest.TestCase):
         }
         payload.update(fields)
         return VitalReadingCreate(**payload)
+
+    def test_scalar_measurement_boundaries_for_both_sources(self):
+        limits = {2: (20, 300), 3: (1, 100), 4: (10, 1000),
+                  5: (25, 45), 6: (1, 500), 7: (1, 100)}
+        for vital, (minimum, maximum) in limits.items():
+            for source in ({"source": "MANUAL"}, {"source": "DEVICE", "device_id": 1}):
+                for value in (minimum, maximum, Decimal(minimum) + Decimal("0.01")):
+                    with self.subTest(vital=vital, value=value, source=source):
+                        self.reading(vital, numeric_value=value, **source)
+                for value in (Decimal(minimum) - Decimal("0.01"), Decimal(maximum) + Decimal("0.01"),
+                              None, "", 0, -1, float("nan"), float("inf"), float("-inf"),
+                              Decimal(minimum) + Decimal("0.001")):
+                    with self.subTest(vital=vital, value=value, source=source):
+                        with self.assertRaises(ValidationError):
+                            self.reading(vital, numeric_value=value, **source)
+        with self.assertRaises(ValidationError):
+            self.reading(2, numeric_value=500)
+
+    def test_structured_measurement_boundaries(self):
+        for systolic, diastolic in ((40, 20), (300, 200), (185, 95), (190, 96)):
+            self.reading(1, blood_pressure={"systolic": systolic, "diastolic": diastolic})
+        for systolic, diastolic in ((39, 20), (301, 80), (120, 19), (260, 201), (40, 40), (120.5, 80)):
+            with self.subTest(systolic=systolic, diastolic=diastolic), self.assertRaises(ValidationError):
+                self.reading(1, blood_pressure={"systolic": systolic, "diastolic": diastolic})
+
+        today = self.now.date()
+        base = {"activity_date": today, "completeness_status": "COMPLETE"}
+        for steps in (0, 100000):
+            self.reading(8, steps={**base, "total_steps": steps})
+        for steps in (-1, 0.5, 100001, None):
+            with self.subTest(steps=steps), self.assertRaises(ValidationError):
+                self.reading(8, steps={**base, "total_steps": steps})
+        local_ahead = timezone(timedelta(hours=14))
+        local_now = datetime.combine(today, datetime.min.time(), timezone.utc)
+        with self.assertRaises(ValidationError):
+            self.reading(8, steps={**base, "total_steps": 1,
+                                  "activity_date": (local_now.astimezone(local_ahead) + timedelta(hours=12)).date()})
+
+        end = self.now - timedelta(seconds=1)
+        for seconds in (60, 86400):
+            self.reading(9, sleep={"sleep_start": end - timedelta(seconds=seconds), "sleep_end": end})
+        for seconds in (0, 59.999999, 86400.000001, -1):
+            with self.subTest(seconds=seconds), self.assertRaises(ValidationError):
+                self.reading(9, sleep={"sleep_start": end - timedelta(seconds=seconds), "sleep_end": end})
+        with self.assertRaises(ValidationError):
+            self.reading(9, sleep={"sleep_start": end, "sleep_end": end + timedelta(minutes=1)})
+        self.reading(9, sleep={"sleep_start": "2026-11-01T01:30:00-04:00",
+                               "sleep_end": "2026-11-01T01:30:00-05:00"})
 
     def test_valid_manual_reading(self):
         reading = self.reading(numeric_value="72")
@@ -122,6 +171,15 @@ class VitalReadingSchemaTests(unittest.TestCase):
         ]
         with self.assertRaises(ValidationError):
             self.reading(numeric_value="72", contexts=contexts)
+
+    def test_sleep_timestamp_utc_overflow(self):
+        for start, end in (
+            ("0001-01-01T00:00:00+14:00", "0001-01-01T01:00:00+14:00"),
+            ("9999-12-31T22:00:00+00:00", "9999-12-31T23:00:00-14:00"),
+        ):
+            with self.subTest(start=start, end=end):
+                with self.assertRaisesRegex(ValidationError, "supported UTC datetime range"):
+                    self.reading(9, sleep={"sleep_start": start, "sleep_end": end})
 
     def test_general_validation(self):
         invalid = [

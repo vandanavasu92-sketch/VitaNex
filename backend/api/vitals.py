@@ -4,6 +4,8 @@ from datetime import date, datetime, timezone
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from psycopg.types.json import Jsonb
 
 from backend.auth.security import (
@@ -21,9 +23,29 @@ from backend.schemas.vitals import VitalReadingCreate
 from common.device_compatibility import is_device_compatible
 
 
+class VitalReadingRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await handler(request)
+            except RequestValidationError as error:
+                if request.method != "POST":
+                    raise
+                # The original input can contain raw NaN or Infinity, which
+                # cannot be serialized in a JSON validation response.
+                detail = [{key: issue[key] for key in ("loc", "msg", "type")}
+                          for issue in error.errors()]
+                raise HTTPException(status_code=422, detail=detail) from None
+
+        return handle
+
+
 router = APIRouter(
     prefix="/patients/me/vitals",
     tags=["Vital Measurements"],
+    route_class=VitalReadingRoute,
 )
 
 catalog_router = APIRouter(
