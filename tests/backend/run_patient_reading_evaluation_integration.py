@@ -119,6 +119,47 @@ def benchmark(suite, label):
         print(f"LATENCY {actor} dashboard {label}: median={median(timings[2:]):.2f} ms")
 
 
+def check_invalid_ingestion(suite):
+    tables = ("vital_reading", "blood_pressure_detail", "step_aggregate", "sleep_session",
+              "reading_context", "reading_evaluation.job", "device_status_history",
+              "scheduled_reading_occurrence", "alert", "alert_evidence", "notification")
+
+    def counts():
+        return [suite.count(f"SELECT count(*) AS n FROM {table}") for table in tables]
+
+    before = counts()
+    base = {"recorded_at": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()}
+    for fields in (
+        {"vital_type_id": 2, "numeric_value": 500},
+        {"vital_type_id": 3, "numeric_value": 100.01},
+        {"vital_type_id": 1, "blood_pressure": {"systolic": 301, "diastolic": 90}},
+        {"vital_type_id": 1, "source": "DEVICE", "device_id": suite.device,
+         "blood_pressure": {"systolic": 80, "diastolic": 85},
+         "contexts": [{"context_type": "POSTURE", "context_value": "SEATED"}]},
+        {"vital_type_id": 4, "numeric_value": None, "raw_value": None},
+    ):
+        suite.call("POST", "/patients/me/vitals", suite.pt1, 422, json={**base, **fields})
+    for start, end in (
+        ("0001-01-01T00:00:00+14:00", "0001-01-01T01:00:00+14:00"),
+        ("9999-12-31T22:00:00+00:00", "9999-12-31T23:00:00-14:00"),
+    ):
+        response = suite.call("POST", "/patients/me/vitals", suite.pt1, 422, json={
+            **base, "vital_type_id": 9, "sleep": {"sleep_start": start, "sleep_end": end},
+        })
+        assert any(
+            issue["loc"] == ["body", "sleep"] and "supported UTC datetime range" in issue["msg"]
+            for issue in response["detail"]
+        )
+    for number in ("NaN", "Infinity", "-Infinity"):
+        response = suite.client.post(
+            "/patients/me/vitals",
+            content=f'{{"vital_type_id":2,"recorded_at":"{base["recorded_at"]}","numeric_value":{number}}}',
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {suite.pt1}"},
+        )
+        assert response.status_code == 422 and response.json()["detail"]
+    assert counts() == before
+
+
 def check_thresholds(suite):
     for systolic, diastolic in ((120, 80), (180, 90), (55, 40)):
         outcome = bp(suite, systolic, diastolic)
@@ -141,7 +182,7 @@ def check_thresholds(suite):
     ]
     assert all(n["status"] == "SENT" and n["sent_at"] is not None for n in notifications)
     suite.call("POST", f"/alerts/{suite.alert_id}/status", suite.ct, 201, json={"new_status": "ACKNOWLEDGED"})
-    high_device = bp(suite, 200, 100, age=1, device=suite.device)
+    high_device = bp(suite, 190, 96, age=1, device=suite.device)
     assert high_device["evaluation_status"] == "completed"
     assert suite.count("SELECT count(*) AS n FROM alert_evidence WHERE reading_id=%s", (high_device["reading_id"],)) == 1
     assert suite.count("""
@@ -441,6 +482,8 @@ def run_tests(database):
             benchmark(suite, "before")
             os.environ["READING_EVALUATION_ENABLED"] = "true"
             benchmark(suite, "after")
+            suite.step("invalid MANUAL and DEVICE API requests have no side effects",
+                       lambda: check_invalid_ingestion(suite))
             suite.step("thresholds, manual and DEVICE, open episode refresh, status and notification deduplication",
                        lambda: check_thresholds(suite))
             suite.pending_id = check_retry(suite, evaluator)

@@ -65,7 +65,10 @@ test('Add Reading renders measurement trends, handles gaps and refreshes after s
         return route.fulfill({ json: { patient_id: 1, account_status: 'ACTIVE' } });
       }
       if (url.pathname === '/api/vitals/types') return route.fulfill({ json: types });
-      if (url.pathname === '/api/patients/me/devices') return route.fulfill({ json: [] });
+      if (url.pathname === '/api/patients/me/devices') {
+        return route.fulfill({ json: [{ device_id: 5, device_type: 'SMARTWATCH',
+          device_name: 'Fixture watch', current_status: 'CONNECTED' }] });
+      }
       if (url.pathname !== '/api/patients/me/vitals') return route.fulfill({ json: {} });
       if (request.method() === 'POST') {
         submitted = request.postDataJSON();
@@ -111,7 +114,29 @@ test('Add Reading renders measurement trends, handles gaps and refreshes after s
     releaseOxygen();
     await expect(chart.locator('circle title').last()).toContainText('Heart Rate: 78 bpm');
 
-    await page.getByLabel('Heart Rate (bpm)').fill('83');
+    const heartRate = page.getByLabel('Heart Rate (bpm)', { exact: true });
+    const submit = page.getByRole('button', { name: 'Submit reading' });
+    await expect(heartRate).toHaveAttribute('min', '20');
+    await expect(heartRate).toHaveAttribute('max', '300');
+    await expect(heartRate).toHaveAttribute('step', '0.01');
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText('Supported range: 20–300 bpm.')).toBeVisible();
+    await heartRate.fill('500');
+    await expect(heartRate).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByText('Measurement must be within the supported range of 20–300 bpm.')).toBeVisible();
+    await expect(submit).toBeDisabled();
+    expect(submitted).toBeUndefined();
+
+    const source = page.getByLabel('Reading source');
+    await source.selectOption('DEVICE');
+    await page.getByLabel('Select device').selectOption('5');
+    await expect(heartRate).toHaveAttribute('aria-invalid', 'true');
+    await expect(submit).toBeDisabled();
+    expect(submitted).toBeUndefined();
+    await source.selectOption('MANUAL');
+    await heartRate.fill('83');
+    await expect(heartRate).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(submit).toBeEnabled();
     const requestCount = heartRequests;
     await page.getByRole('button', { name: 'Submit reading' }).click();
     await expect(chart.locator('circle title').last()).toContainText('Heart Rate: 83 bpm');

@@ -373,6 +373,24 @@
   font-weight: 700;
 }
 
+.vp-field-hint,
+.vp-field-error {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.vp-field-hint {
+  color: var(--vp-muted);
+}
+
+.vp-field-error {
+  color: var(--vp-red);
+}
+
+.vp-page input[aria-invalid="true"] {
+  border-color: var(--vp-red);
+}
+
 .vp-page input,
 .vp-page select,
 .vp-page textarea {

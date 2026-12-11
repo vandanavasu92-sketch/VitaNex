@@ -93,6 +93,16 @@ class SimulationPlanningTests(unittest.TestCase):
                 else:
                     self.assertGreater(Decimal(payload["numeric_value"]), 0)
 
+    def test_all_generation_profiles_pass_measurement_contract(self):
+        due = datetime.now(timezone.utc) - timedelta(days=1)
+        for vital in range(1, 10):
+            for schedule_id in range(1, 65):
+                with self.subTest(vital=vital, schedule=schedule_id):
+                    # The worker builds and validates the same payload for either source.
+                    reading_payload(schedule(vital_type_id=vital, schedule_id=schedule_id), due)
+                    reading_payload(schedule(vital_type_id=vital, schedule_id=schedule_id,
+                                             expected_source="DEVICE", device_id=1), due)
+
 
 class SimulationControlsTests(unittest.TestCase):
     def test_environment_enable_cannot_override_database_disable(self):
