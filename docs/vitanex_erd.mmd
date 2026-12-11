@@ -1,4 +1,13 @@
 erDiagram
+    %% Unprefixed entities belong to public. SIMULATION_ and READING_EVALUATION_ show the other schemas.
+    %% USER_ACCOUNT owns exactly one patient or clinician profile according to its role (XOR).
+    %% The vital reading device relationship is enforced with the composite (device_id, patient_id) FK.
+    %% UK flags can mark members of a composite key: DEVICE(device_id, patient_id),
+    %% MONITORING_SCHEDULE(plan_id, vital_type_id, scheduled_time), VITAL_READING(reading_id, vital_type_id),
+    %% and READING_CONTEXT(reading_id, context_type).
+    %% Each structured detail references (reading_id, vital_type_id). VALID structured vitals require their detail.
+    %% Each simulation origin has a composite slot key (schedule_id, due_at) and a unique reading_id.
+    %% The simulation control and checkpoint tables each use a singleton key and have no cross-schema FK.
     CLINICIAN {
         bigint clinician_id PK
         varchar first_name
@@ -34,8 +43,8 @@ erDiagram
     }
 
     DEVICE {
-        bigint device_id PK
-        bigint patient_id FK
+        bigint device_id PK,UK
+        bigint patient_id FK,UK
         varchar device_type
         varchar device_name
         varchar device_identifier UK
@@ -68,10 +77,10 @@ erDiagram
 
     MONITORING_SCHEDULE {
         bigint schedule_id PK
-        bigint plan_id FK
-        smallint vital_type_id FK
+        bigint plan_id FK,UK
+        smallint vital_type_id FK,UK
         varchar frequency_type
-        time scheduled_time
+        time scheduled_time UK
         smallint_array days_of_week
         integer interval_minutes
         integer grace_period_minutes
@@ -79,6 +88,7 @@ erDiagram
         varchar expected_source
         bigint device_id FK
         varchar schedule_status
+        timestamptz effective_from
     }
 
     VITAL_TYPE {
@@ -90,9 +100,9 @@ erDiagram
     }
 
     VITAL_READING {
-        bigint reading_id PK
+        bigint reading_id PK,UK
         bigint patient_id FK
-        smallint vital_type_id FK
+        smallint vital_type_id FK,UK
         bigint device_id FK
         numeric numeric_value
         varchar raw_value
@@ -132,8 +142,8 @@ erDiagram
 
     READING_CONTEXT {
         bigint context_id PK
-        bigint reading_id FK
-        varchar context_type
+        bigint reading_id FK,UK
+        varchar context_type UK
         varchar context_value
     }
 
@@ -231,6 +241,9 @@ erDiagram
         bigint schedule_id FK
         timestamptz due_at
         timestamptz grace_deadline_at
+        varchar expected_source
+        bigint expected_device_id FK
+        integer escalation_delay_minutes
         varchar status
         bigint matched_reading_id FK,UK
         timestamptz completed_at
@@ -257,6 +270,39 @@ erDiagram
         timestamptz read_at
     }
 
+    SIMULATION_APPROVED_PATIENT {
+        bigint patient_id PK,FK
+    }
+
+    SIMULATION_EXECUTION_CONTROL {
+        boolean singleton PK
+        boolean enabled
+        timestamptz expires_at
+        xid8 write_txid
+    }
+
+    SIMULATION_CHECKPOINT {
+        boolean singleton PK
+        timestamptz initial_end
+        timestamptz incremental_end
+    }
+
+    SIMULATION_READING_ORIGIN {
+        bigint schedule_id PK,FK
+        timestamptz due_at PK
+        bigint reading_id FK,UK
+        xid8 transaction_id
+        boolean actionable
+    }
+
+    READING_EVALUATION_JOB {
+        bigint reading_id PK,FK
+        timestamptz ready_at
+        timestamptz completed_at
+        integer attempts
+        xid8 claim_txid
+    }
+
     CLINICIAN ||--o{ PATIENT : supervises
     PATIENT ||--o{ DEVICE : owns
     DEVICE ||--o{ DEVICE_STATUS_HISTORY : records
@@ -276,8 +322,8 @@ erDiagram
     VITAL_READING ||--o| STEP_AGGREGATE : extends
     VITAL_READING ||--o{ READING_CONTEXT : contextualizes
 
-    PATIENT ||--o| USER_ACCOUNT : may_have
-    CLINICIAN ||--o| USER_ACCOUNT : may_have
+    PATIENT o|--o| USER_ACCOUNT : owns_if_patient
+    CLINICIAN o|--o| USER_ACCOUNT : owns_if_clinician
 
     MONITORING_PLAN ||--o{ ALERT_RULE : configures
     VITAL_TYPE ||--o{ ALERT_RULE : evaluates
@@ -307,6 +353,12 @@ erDiagram
 
     MONITORING_SCHEDULE ||--o{ SCHEDULED_READING_OCCURRENCE : generates
     VITAL_READING o|--o| SCHEDULED_READING_OCCURRENCE : matches
+    DEVICE o|--o{ SCHEDULED_READING_OCCURRENCE : expected_for
+
+    PATIENT ||--o| SIMULATION_APPROVED_PATIENT : approved_for
+    MONITORING_SCHEDULE ||--o{ SIMULATION_READING_ORIGIN : supplies_slots
+    VITAL_READING ||--o| SIMULATION_READING_ORIGIN : has_provenance
+    VITAL_READING ||--o| READING_EVALUATION_JOB : may_enqueue
 
     PATIENT ||--o{ NOTIFICATION : concerns
     PATIENT o|--o{ NOTIFICATION : receives

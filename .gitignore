@@ -246,3 +246,6 @@ __pycache__/
 !.env.example
 /latest_indexes.txt
 /performance_indexes.txt
+
+# macOS metadata
+.DS_Store

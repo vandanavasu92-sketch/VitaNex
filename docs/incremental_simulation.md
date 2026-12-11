@@ -2,12 +2,18 @@
 
 The database requires explicit approval in `simulation.approved_patient` and limits that approval to patient 274 or patients currently assigned to clinician 34. Registration and assignment alone confer no eligibility. Reassigning an approved patient other than 274 away from clinician 34 removes them from scope on subsequent runs. The job requires an active plan whose UTC dates include the execution date and an active schedule. Schedule slots also respect plan start and end dates. Device slots require the schedule's owned, compatible device in CONNECTED or LOW_BATTERY status. On databases with the simulated-device sync migration, accepted DEVICE readings update last sync at ingestion and record at most one event per device per transaction.
 
-## Verified production status on December 9, 2026
+## Historical production preflight — December 9, 2026
 
 - The supervised initial refresh completed successfully. The production vital reading count increased from **1,175,056** to **1,179,518**, an increase of **4,462** readings.
-- The approved production allowlist contains **50 synthetic patients** assigned to Vincent Jones, including Amy Powell. The production execution switch is disabled.
+- The approved production allowlist contains **50 synthetic patients** assigned to Vincent Jones, including Amy Powell.
 - At the December 9 preflight, the production execution switch was disabled and no scheduled workflow was active. Scheduled activation requires a separate approval.
 - The production storage guard warns at **800 MB** and stops at **850 MB**. The revised production expiration is **December 25, 2026**, inclusive in UTC.
+
+## Production activation and operating limits
+
+The GitHub-hosted read-only preview succeeded before activation on December 9, 2026. The operator then enabled the database switch and set the repository mode to `write`. The first expected scheduled event on December 10 had no recorded run, so the operator completed a supervised incremental batch. Later production verification identified scheduled simulator provenance. These are release observations. Check the switch, checkpoint and GitHub mode before operational changes.
+
+The workflow requests runs at 11:47 and 23:47 UTC on December 1–25. It checks the release year and stops after December 25, 2026 inclusive UTC. Manual workflow dispatch always previews. Scheduled production mode uses SQL database size and projected growth, while supervised mode also requires a fresh operator-observed Neon project storage sample. Continue to monitor total project storage separately.
 
 ## Execution windows
 
@@ -79,7 +85,7 @@ The scheduled workflow runs at **11:47 and 23:47 UTC** during the authorized Dec
 
 ## Supervised initial refresh for a new deployment
 
-Use this procedure to reproduce the initial refresh on a newly approved target. The existing Neon production refresh is already complete. Its checkpoint prevents a second initial refresh, and its execution switch is disabled.
+Use this procedure to reproduce the initial refresh on a newly approved target. The existing Neon production refresh is already complete. Its checkpoint prevents a second initial refresh. The new-target migration defaults the write switch to disabled.
 
 The manual cloud job requires `--supervised` for preview and execution. Manual cloud incremental commands without supervision suspend before connecting, including dry runs. An incremental CLI invocation also requires an interactive terminal on standard input. The production date may be shortened and cannot extend beyond December 25, 2026 UTC. The job connects to the explicitly configured direct Neon hostname and database with `sslmode=verify-full`, a trusted CA source and `channel_binding=require`. It uses the login `vitanex_simulation_login` and verifies that the login can assume the restricted role without inheriting or administering it. Use a libpq build supporting the connection options below. [PostgreSQL TLS and channel binding settings](https://www.postgresql.org/docs/18/libpq-connect.html)
 
@@ -282,7 +288,7 @@ Expect a disabled switch, a deadline of December 26 at 00:00 UTC, valid checkpoi
 4. After separate approval of the canary, verify the allowlist and dashboard storage again. The operator may then open the database switch and set the mode to `write`. The first scheduled batch must report a successful commit and an advanced incremental checkpoint. An unchanged checkpoint after an ambiguous failure can be investigated via the operator procedure above. Do not rerun an old workflow to replace a missed run. Use the current checkpoint and supported catch-up window.
 5. Review warnings, failures, missed jobs, cohort drift and checkpoint progress. A run reaching the 850 MB SQL stop skips the batch. Continue separate dashboard checks for total Neon project storage, which can grow independently. To stop early or after the approved period, unset the workflow mode, disable the database switch as the authorized operator, and remove the Actions credential when no longer needed. The workflow and deadlines prevent scheduled production writes after December 25 even if the mode is left set.
 
-GitHub Actions checks out and runs the simulator directly. No Render redeployment is required for this workflow or for the separately applied database migration. The client verifies the direct endpoint hostname and CA chain, requires SCRAM channel binding, and checks libpq SSL status on the same connection that runs the simulation. `pg_stat_ssl` describes the server-side connection and can report a different hop behind Neon's proxy. Keep the workflow's trusted runner CA bundle and use its sanitized JSON logs. Local tests replace the production transport with a loopback fixture. A production read-only canary is still required to verify runner connectivity and its trust configuration.
+GitHub Actions checks out and runs the simulator directly. No Render redeployment is required for this workflow or for the separately applied database migration. The client verifies the direct endpoint hostname and CA chain, requires SCRAM channel binding, and checks libpq SSL status on the same connection that runs the simulation. `pg_stat_ssl` describes the server-side connection and can report a different hop behind Neon's proxy. Keep the workflow's trusted runner CA bundle and use its sanitized JSON logs. Local tests replace the production transport with a loopback fixture. Run a read-only canary when provisioning another target or changing runner connectivity or trust configuration.
 
 
 ## Verification

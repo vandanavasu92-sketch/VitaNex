@@ -1,12 +1,12 @@
-# VitaNex integration add-on (2026-12-03)
-Copy the five new files under tests/backend into the same folder in your existing repository. No existing source files or tests are replaced. Use an existing virtual environment with requirements.txt and requirements-test.txt installed. These tests were initially syntax-compiled; the December 3, 2026 runtime results are recorded below.
+# VitaNex integration testing
+The integration runners are included under `tests/backend`. Use the [verified toolchain](../README.md#reproduce-locally) and look below for the historical workflow suites and the final measurement validation regression.
 
 ## Safety and setup (PowerShell)
-Stop FastAPI and background workers. Use a local PostgreSQL server and a NEW empty database for each run. These commands assume psql/createdb are on PATH and postgres is the admin; substitute your existing connection details as needed. Setup creates schema and grants in the new database and may reuse existing cluster roles; do not change existing role passwords or memberships without approval.
+Stop FastAPI and background workers. Use a local PostgreSQL 18.7 server and a new empty database for each current run. The December 3 sections below retain the original runtime evidence. These commands assume psql/createdb are on PATH and postgres is the admin; substitute your existing connection details as needed. Setup creates schema and grants in the new database and may reuse existing cluster roles; do not change existing role passwords or memberships without approval.
 
 ```powershell
-createdb -h localhost -p 5401 -U postgres vitanex_integration_test_01
-psql -X -h localhost -p 5401 -U postgres -d vitanex_integration_test_01 -v ON_ERROR_STOP=1 -f database/setup_database.sql
+createdb -h 127.0.0.1 -p 55444 -U postgres vitanex_integration_test_01
+psql -X -h 127.0.0.1 -p 55444 -U postgres -d vitanex_integration_test_01 -v ON_ERROR_STOP=1 -f database/setup_database.sql
 $env:DB_NAME = 'vitanex_integration_test_01'
 python -m pip install -r requirements-test.txt
 python -m compileall -q tests/backend
@@ -23,10 +23,10 @@ The .env still supplies DB_HOST, DB_PORT, DB_API_USER, DB_API_PASSWORD, JWT_SECR
 
 ## Docker alternative (Windows without local psql)
 
-Use the following alternative to the local psql setup above. Run from the repository root; stop on errors.
+Use the following alternative with the new PostgreSQL 18.7 container from the README. Run from the repository root; stop on errors.
 
 ```powershell
-$container = "rutgers_postgresql"
+$container = "vitanex_pg18"
 $db = "vitanex_integration_test_04"
 docker exec $container createdb -U postgres $db
 # Stop if database creation fails; do not reuse an existing database.
@@ -180,3 +180,50 @@ The recorded results establish functional correctness for the
 tested scenarios. Dedicated concurrent workload stress testing,
 production-scale worker throughput testing and final deployed
 application verification remain outside this local regression run.
+
+## Final measurement validation regression — December 11, 2026
+
+The release suite for `71875d3` passed **236 backend tests, 1,007 subtests, 18 frontend tests and 62 database integrity checks**. The standalone monitoring-worker helper was deselected from pytest discovery. Fresh installation, additive upgrade, rollback and the production frontend build passed. Manual UI validation covered all nine vitals. The hosted smoke check verified that the form blocked 500 bpm and accepted a simulated smartwatch reading of 78 bpm that completed evaluation. See the [dated production verification](../docs/patient_portal_verification.md#production-snapshot--december-11-2026-2227-utc).
+
+Use Python 3.11.1, Node 20.20.2, and the [PostgreSQL 18.7 setup](../README.md#reproduce-locally). Install the pinned test requirements, run `npm --prefix frontend ci`, and install Chromium with `(cd frontend && npx playwright install chromium)`. On PowerShell, run the Node commands in the indicated directories. The variables in the command below use Bash syntax.
+
+### Backend, browser and build
+
+From the repository root, using the activated virtual environment:
+
+```bash
+PYTHON_DOTENV_DISABLED=1 READING_EVALUATION_ENABLED=false DB_HOST=127.0.0.1 DB_PORT=1 \
+  JWT_SECRET_KEY=local-measurement-tests .venv/bin/python -m pytest tests/backend -q \
+  --deselect=tests/backend/test_monitoring_expiry_workers.py::test
+
+node --test tests/frontend/add-reading.test.mjs tests/frontend/clinical-presentation.test.mjs \
+  tests/frontend/monitoring-trends.test.mjs tests/frontend/wellness.test.mjs
+npm --prefix frontend run build
+```
+
+The placeholder JWT value is only for this offline test process. The unused loopback port and disabled dotenv loading isolate this command from application configuration. `tests/data` is a separate synthetic-generator suite.
+
+### PostgreSQL checks
+
+Use independent, empty local fixtures where a test relies on fixture IDs or sequence state. Install the final `database/setup_database.sql` on the fresh fixture as a local administrator who can create roles and make grants. Use the original schema plus previously installed migrations on a separate upgrade fixture and apply `database/migrations/vital_measurement_validation.sql` independently. Keep production credentials out of the environment.
+
+```bash
+docker exec -i "$fixture_container" psql -X -v ON_ERROR_STOP=1 -U postgres \
+  -d "$measurement_fixture_database" < tests/database/test_vital_measurement_validation.sql
+docker exec -i "$fixture_container" psql -X -v ON_ERROR_STOP=1 -U postgres \
+  -d "$integrity_fixture_database" < tests/database/phase2_full_integration_test.sql
+docker exec -i "$fixture_container" psql -X -v ON_ERROR_STOP=1 -U postgres \
+  -d "$measurement_fixture_database" < database/audits/vital_measurement_compatibility.sql
+```
+
+Set the container and database variables to approved local fixtures first. The measurement regression should pass on both the fresh and upgraded schema. For rollback verification, run the measurement migration in a dedicated rollback-only transaction on the upgrade fixture and compare the prior constraint definitions and representative existing reading/job rows before and after. Then apply the approved migration normally on that fixture and verify the new catalog. Rollback checks must never run on an application database.
+
+### Real API and evaluator integration
+
+Use the dedicated PostgreSQL 18.7 evaluator runner on loopback. Its built-in fixture is `vitanex_notification_test_pg18` on port 55443. The built-in fresh database `vitanex_shared_api_eval_fresh` must contain the final schema and no patients, readings or jobs. The runner checks the fixture address and takes the local administrator password from that container. It uses a dedicated fixture API login and expects the SET-only role membership installed by setup.
+
+```bash
+PYTHON_DOTENV_DISABLED=1 .venv/bin/python tests/backend/run_patient_reading_evaluation_integration.py --fresh
+```
+
+The measurement release rerun pointed the same runner at its dedicated empty measurement fixture before invoking it. The test checks both Sleep timestamp overflow cases, HTTP 422 with no durable effects, 185/95 alert creation and 190/96 refresh, notification deduplication, and evaluator security and retry behavior. The runner also has a distinct existing-evaluator-schema role-upgrade mode. That mode assumes the shared API evaluator membership has not already been applied and does not replace the measurement migration upgrade check above.

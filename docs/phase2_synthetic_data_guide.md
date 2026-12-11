@@ -16,16 +16,15 @@ The random seed is fixed in the existing generators, so repeated generation prod
 
 Use a new, disposable database. Do not use a database containing existing team data. The setup script refuses to continue if the requested database name already exists and never drops or truncates a database.
 
-From the VitaNex repository root, with the virtual environment active and Docker running:
+Use the [verified PostgreSQL 18.7 setup](../README.md#reproduce-locally) with a new loopback-only container and volume. The loader requires the local database administrator to create the database, install the schema and provision its roles. From the repository root, with the virtual environment active and runtime dependencies installed:
 
 ```bash
-python -m pip install -r requirements.txt
-python setup_demo_database.py --container vitanex_postgres --database vitanex_phase2_demo
+python setup_demo_database.py --container vitanex_pg18 --database vitanex_pg18_demo
 ```
 
-If `vitanex_phase2_demo` already exists, choose another unused name, for example `vitanex_phase2_demo_2`. Do not delete an existing database just to reuse its name.
+If `vitanex_pg18_demo` already exists, choose another unused name, for example `vitanex_pg18_demo_2`. Do not delete an existing database just to reuse its name.
 
-The script creates a fresh database, applies the schema, generates and loads the core dataset, loads clinical workflow demo records, and runs the validation SQL. It preserves the generated CSVs in `data/generated/`.
+The loader creates a fresh database, applies the final ordered setup, generates and loads the core dataset, loads clinical workflow demo records, and runs the validation SQL. It preserves generated CSVs in `data/generated/`. Upgrade an existing database by applying its missing reviewed migrations in order using the appropriate owner roles.
 
 ## Expected dataset sizes
 
@@ -48,7 +47,7 @@ The core dataset uses configured counts. The clinical seed keeps the existing ca
 ## Connect and inspect
 
 ```bash
-docker exec -it vitanex_postgres psql -U postgres -d vitanex_phase2_demo
+docker exec -it vitanex_pg18 psql -U postgres -d vitanex_pg18_demo
 ```
 
 Inside `psql`:

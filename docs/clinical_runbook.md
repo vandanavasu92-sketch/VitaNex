@@ -2,16 +2,15 @@
 
 ## What was integrated
 
-The clinical workflow API is registered in `backend/main.py`. The alert evaluator, notification jobs, schemas, React components, demo-data SQL, tests, and clinician guide are placed in the existing project directories. The alert evaluator uses an in-memory cursor to process readings in batches. It does not require a `clinical_worker_state` database table or create a repository-local state folder or checkpoint file.
+The clinical workflow API is registered in `backend/main.py`. The alert evaluator, notification jobs, schemas, React components, demo-data SQL, tests, and clinician guide are placed in the existing project directories. The legacy maintenance worker uses an in-memory cursor to process reading history in batches. The maintenance worker has no durable reading checkpoint. Automatic patient reading evaluation uses the durable queue described below.
 
 ## 1. Install dependencies
 
-Use the existing virtual environment and project requirements. Do not replace the team's `.env`. Before running any tests or workers, confirm the effective connection targets a disposable local database, not Neon or shared demo data.
+Use the verified toolchain and test requirements from the [local setup guide](../README.md#reproduce-locally). Do not replace the team's `.env`. Before running any tests or workers, confirm the effective connection targets a disposable local database, not Neon or shared demo data.
 
 ```bash
-python -m pip install -r requirements.txt
-python -m compileall -q backend tests
 python -m pip install -r requirements-test.txt
+python -m compileall -q backend tests
 python -m pytest tests/backend tests/data --ignore=tests/backend/test_monitoring_expiry_workers.py -q
 ```
 
@@ -19,9 +18,9 @@ The standalone monitoring-expiry worker script is excluded from this pytest comm
 
 ## 2. Apply the database schema
 
-For a fresh database, run the repository's normal `database/setup_database.sql`. For an existing database, verify that the clinical tables, indexes, and approved security permissions are already present before running the workers. Do not apply schema or permission changes to a populated database without approval from the database owner.
+For a fresh PostgreSQL 18.7 database, run `database/setup_database.sql` with psql `ON_ERROR_STOP` and the included files available at their relative paths. For an existing database, verify that the clinical tables, indexes, and approved security permissions are already present before running the workers. Do not apply schema or permission changes to a populated database without approval from the database owner.
 
-The alert evaluator currently processes readings in batches using an in-memory cursor. It starts from the beginning on each worker run, so repeated runs may revisit earlier readings. Existing uniqueness constraints and idempotent writes prevent duplicate alert evidence and notifications, but this approach may be less efficient on large datasets.
+The local maintenance worker processes reading history in batches using an in-memory cursor. It starts from the beginning on each worker run, so repeated runs may revisit earlier readings. Existing uniqueness constraints and idempotent writes prevent duplicate alert evidence and notifications, but this approach may be less efficient on large datasets.
 
 The worker login must be a member of `vitanex_service`. The service role also needs least-privilege SELECT access to upstream patient, monitoring-plan, schedule, reading, BP-detail, and reading-context tables used by the evaluator. Have the database owner approve those grants; this integration does not broaden another team's access grants.
 
@@ -66,9 +65,9 @@ uvicorn backend.main:app --reload
 
 Open `http://127.0.0.1:8000/docs` and verify the Clinical Workflows routes. Use clinician and patient JWTs to test their respective endpoints.
 
-## 5. Run one worker cycle
+## 5. Run one local maintenance worker cycle
 
-After the database owner provisions the worker login, configure these environment variables in the local environment:
+Use the maintenance worker on a disposable local fixture. The cycle scans eligible reading history from ID zero and can write alerts, notifications and occurrences. Automatic patient reading evaluation uses the separately scoped API path described below. After the database owner provisions the local worker login, configure:
 
 - `DB_HOST`
 - `DB_PORT`
@@ -76,7 +75,7 @@ After the database owner provisions the worker login, configure these environmen
 - `DB_WORKER_USER`
 - `DB_WORKER_PASSWORD`
 
-The worker login must be a member of `vitanex_service`, which has the required least-privilege permissions. Do not commit database credentials or replace the team's `.env` file.
+The worker login must be a member of `vitanex_service`, which is a separate NOLOGIN group with BYPASSRLS and limited table grants. Do not commit database credentials or replace the team's `.env` file.
 
 ### Provision the local worker login (once per PostgreSQL server)
 
@@ -185,7 +184,7 @@ python -m pytest tests/backend tests/data \
 
 The standalone monitoring expiry worker script was excluded and was not verified by this run. The build emitted a non-blocking chunk-size warning (924.34 kB JavaScript bundle, 261.91 kB gzip); code splitting remains an optimization opportunity. These counts supersede the earlier automated checkpoint for the scope of this command only; historical SQL and browser results remain separate.
 
-### Release verification remaining
+### Historical release verification remaining — December 9, 2026
 
 - Record the tested commit and confirm the environment used for manual mutation and invalid-request tests with the tester. Use an isolated synthetic database for any further such tests.
 - After the teammate's consolidated fixes are deployed, verify the deployed revision and rerun affected regression checks against the final code; confirm both demo logins and read-only hosted workflows.
@@ -194,11 +193,13 @@ The standalone monitoring expiry worker script was excluded and was not verified
 
 ## Automatic evaluation of patient API submissions
 
+**Production status, December 11, 2026:** The shared API evaluator is active on release `71875d3`. The former `vitanex_reading_evaluator_login` has been disabled and the retired evaluator password and CA variables were removed from Render. The runtime uses the shared API transport settings. The cutover and retirement procedures below apply to approved work on another target or a separately authorized rollback. See the [measurement release verification](patient_portal_verification.md#measurement-validation-release--december-11-2026).
+
 The patient-reading evaluator handles newly committed valid readings of vital types 1–7 submitted as MANUAL or DEVICE. Apply **database/migrations/patient_reading_evaluation.sql** once as the schema/table owner before enabling the API setting. The migration starts with an empty queue, runs transactionally, and is part of fresh setup. Trigger and policy DDL acquire locks on existing tables. Apply it during a quiet period with a short deployment lock timeout. The trigger enqueues only under the authenticated patient role and in the same transaction as the reading, BP details, and context. Existing readings, simulator jobs, and Steps/Sleep are outside this queue.
 
 Apply **database/migrations/patient_reading_evaluation_api_role.sql** after the original evaluator migration. It grants the server-side **vitanex_api** login SET-only membership in **vitanex_reading_evaluator** with INHERIT FALSE, SET TRUE, and ADMIN FALSE. The evaluator group is NOLOGIN. Patient and clinician database roles receive no grant. PostgreSQL checks SET ROLE against the session login, so the API login and SQL execution must remain server-side. The evaluator continues to use scoped SELECT and owner-owned SECURITY DEFINER functions with fixed search paths and revoked PUBLIC execute. No direct clinical write grants are needed.
 
-The submission handler reuses its API connection in a separate transaction after ingestion commits. The transaction-local patient role and identity have reset when evaluation starts. The retry loop also uses the existing API connection factory.
+The submission handler reuses its API connection in a separate transaction after ingestion commits. The transaction-local patient role and identity have reset when evaluation starts. The retry loop also uses the existing API connection factory. Eligible rules are enabled, match the vital type and belong to an ACTIVE plan that covers the reading's recorded UTC date.
 
 **Production transport gate.** The evaluator requires an active libpq TLS session before it claims a job on a non-loopback connection. Certificate and hostname verification and channel binding follow the shared API connection policy. The evaluator does not independently require `verify-full` or `channel_binding=require` and makes no changes to the shared connection settings. If remote TLS is inactive, the submitted reading and its pending job remain saved. Loopback fixtures may run without TLS.
 

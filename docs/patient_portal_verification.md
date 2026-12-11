@@ -19,13 +19,13 @@ The screens integrate with the FastAPI backend and PostgreSQL database using aut
 ### Vital Entry
 
 - Support for all nine vital measurement types.
-- Manual entry and simulated device readings.
+- Newly registered patients can submit manual readings. Simulated device readings require an existing compatible device registered to the patient.
 - Measurement-specific fields and reading contexts.
 - Structured blood pressure, steps and sleep measurements.
 - Numeric and raw HI/LO blood glucose readings.
 - Registered device compatibility validation.
-- Frontend and backend input validation.
-- Recent SpO2 visualization.
+- Frontend, API and PostgreSQL validation.
+- Last-five-valid-reading charts switch with the measurement. Continuous readings connect across gaps of up to seven days, blood pressure shows two series, and same-day labels include the time.
 - Submission confirmation and form reset.
 
 ### Vital Reading History
@@ -46,7 +46,7 @@ The screens integrate with the FastAPI backend and PostgreSQL database using aut
 
 ### My Devices
 
-- Patient-specific registered device information.
+- Read-only information for devices already registered to the patient. Registration and assignment are outside the patient portal.
 - Device identifiers, connection status and battery information.
 - Last synchronization timestamps.
 - Expandable device status history.
@@ -424,12 +424,50 @@ These aggregation rules affect the Wellness presentation only. Original measurem
 - The latest displayed Steps value is limited to the retrieved reporting window, whereas Sleep retrieval covers all available history.
 - Daily step deduplication assumes that step aggregates represent cumulative daily totals rather than independent additive activity segments.
 - The database does not currently enforce per-day step uniqueness or non-overlapping sleep intervals; Wellness consolidates records for presentation.
-- Future measurement-date and sleep-session boundary validation require additional review.
+- The December 11 release checks UTC activity dates and actual elapsed sleep duration. This historical report predates those checks.
 - The complete application integration suite has not been rerun following the latest Wellness changes.
 - The existing JavaScript chunk-size warning remains a candidate for later optimization.
 - Hosted application performance remains unverified.
 - Physical mobile-device testing remains outside the current verification.
-- All nine vital types were tested through the API; this targeted verification did not individually submit every type through the integrated UI.
+- This historical targeted run exercised all nine vitals through the API. The separate December 11 release included manual UI validation across all nine.
 - Network failure and retry recovery were verified for Wellness; equivalent recovery testing across all patient screens remains incomplete.
 - Device readings are simulated; physical wearable integration is outside the implemented scope.
 - Clinician workflow integration and final application-wide verification remain separate ongoing activities.
+
+## Measurement validation release — December 11, 2026
+
+PR #37 merged at `71875d3`. The production Neon migration committed before both Render services deployed that revision. The [live frontend](https://vitanex-h2ze.onrender.com) and [backend](https://vitanex-api.onrender.com/health) passed release verification. The [reading contract](monitoring_api_reference.md#post-patientsmevitals) lists the nine supported input ranges. These are academic application limits and confer no clinical validation.
+
+The UI displays and checks the limits before submission. FastAPI independently checks the request body, precision and timestamp semantics for both MANUAL and DEVICE ingestion. PostgreSQL checks the stored values and structured details. The transactional migration updates two CHECK constraints and the three structured validators, retains the seven existing deferred triggers, and leaves the two constraints enforced for new and updated rows with `NOT VALID` catalog status. It does not rewrite or validate historical rows. PostgreSQL applies existing numeric casts before constraint evaluation, so the API enforces input precision separately.
+
+For an approved upgrade, confirm the database identity, recovery point and current definitions, then run the [compatibility audit](../database/audits/vital_measurement_compatibility.sql) in a secure operator session. Apply the [additive validation migration](../database/migrations/vital_measurement_validation.sql) to the intended existing database, with error-stop enabled and the migration's short lock timeout intact. Review any exception before proceeding. Confirm the new definitions, triggers, unchanged `NOT VALID` state and read-only audit results before deploying the associated backend/frontend. The ordered fresh setup already includes this migration.
+
+The release's local manual checks covered all nine vital types. The live UI rejected 500 bpm before submission. A 78 bpm simulated smartwatch reading saved and completed clinical evaluation on its first attempt without qualifying evidence or clinical notification. The database release audit found no persisted 500 bpm reading for that patient in the verification window. The SQL checks completed and rolled back. A malformed explanatory psql echo in the private launcher did not affect the rule replay or later queries.
+
+### Production snapshot — December 11, 2026, 22:27 UTC
+
+These counts describe the database at one audit snapshot. Historical synthetic export and performance counts remain in [Data Loading and Storage Metrics](data_loading_metrics.md) and the [canonical performance report](phase7_performance_report.md).
+
+| Measurement | Readings |
+| --- | ---: |
+| Blood Pressure | 106,195 |
+| Heart Rate | 829,176 |
+| SpO₂ | 34,447 |
+| Blood Glucose | 35,186 |
+| Body Temperature | 34,526 |
+| Body Weight | 8,899 |
+| Respiratory Rate | 34,559 |
+| Steps | 53,178 |
+| Sleep | 44,211 |
+| **Total** | **1,180,377** |
+
+| Application schema | Tables | Indexes |
+| --- | ---: | ---: |
+| `public` | 22 | 52 |
+| `simulation` | 4 | 5 |
+| `reading_evaluation` | 1 | 3 |
+| **Total** | **27** | **60** |
+
+The audit found zero measurement compatibility violations and zero incompatible absolute clinical thresholds. The 44 archived legacy RLS policies matched their baseline and three additional evaluator policies were observed. The comparison also matched the archived 52 public indexes and nine selected functions. Complete historical metadata for all grants, newer objects, and role attributes was unavailable. There were seven completed evaluation jobs, all on their first attempt, and zero pending jobs or persisted claims.
+
+The [verification guide](../tests/INTEGRATION_README.md#final-measurement-validation-regression--december-11-2026) gives the final regression commands and distinguishes them from earlier local test runs.
