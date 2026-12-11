@@ -31,3 +31,4 @@
 \ir migrations/upcoming_reading_notification_integrity.sql
 \ir migrations/simulation_write_expiration.sql
 \ir migrations/patient_reading_evaluation.sql
+\ir migrations/patient_reading_evaluation_api_role.sql
