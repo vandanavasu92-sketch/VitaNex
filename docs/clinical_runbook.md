@@ -196,9 +196,11 @@ The standalone monitoring expiry worker script was excluded and was not verified
 
 The patient-reading evaluator handles newly committed valid readings of vital types 1–7 submitted as MANUAL or DEVICE. Apply **database/migrations/patient_reading_evaluation.sql** once as the schema/table owner before enabling the API setting. The migration starts with an empty queue, runs transactionally, and is part of fresh setup. Trigger and policy DDL acquire locks on existing tables. Apply it during a quiet period with a short deployment lock timeout. The trigger enqueues only under the authenticated patient role and in the same transaction as the reading, BP details, and context. Existing readings, simulator jobs, and Steps/Sleep are outside this queue.
 
-Provision a dedicated **vitanex_reading_evaluator_login** as LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS. Grant only **vitanex_reading_evaluator** with INHERIT FALSE, SET TRUE, ADMIN FALSE and grant database connectivity. Use the approved credential provisioning path and keep the password out of command arguments, history, logs, and source control. Keep the existing API login and evaluator credentials separate. The migration grants the evaluator only scoped SELECT and function execution. Its claim restricts rule history to the target reading’s patient and vital type. Clinical writes run through owner-owned SECURITY DEFINER functions with fixed search paths and revoked PUBLIC execute.
+Apply **database/migrations/patient_reading_evaluation_api_role.sql** after the original evaluator migration. It grants the server-side **vitanex_api** login SET-only membership in **vitanex_reading_evaluator** with INHERIT FALSE, SET TRUE, and ADMIN FALSE. The evaluator group is NOLOGIN. Patient and clinician database roles receive no grant. PostgreSQL checks SET ROLE against the session login, so the API login and SQL execution must remain server-side. The evaluator continues to use scoped SELECT and owner-owned SECURITY DEFINER functions with fixed search paths and revoked PUBLIC execute. No direct clinical write grants are needed.
 
-Configure the API environment with **READING_EVALUATION_ENABLED=true** and secret **READING_EVALUATION_DB_PASSWORD**. The evaluator uses the API's configured host, port, and database. Non-loopback connections require verify-full, channel binding, and an active libpq TLS session. **READING_EVALUATION_SSL_ROOT_CERT** can point to a trusted CA file if the system bundle is unsuitable. With the flag off, a deployed migration still saves jobs for new submissions and the API does not process them. To pause evaluation, disable the flag and restart the API. Pending jobs and clinical history are retained.
+The submission handler reuses its API connection in a separate transaction after ingestion commits. The transaction-local patient role and identity have reset when evaluation starts. The retry loop also uses the existing API connection factory.
+
+**Production transport gate.** The evaluator requires an active libpq TLS session before it claims a job on a non-loopback connection. Certificate and hostname verification and channel binding follow the shared API connection policy. The evaluator does not independently require `verify-full` or `channel_binding=require` and makes no changes to the shared connection settings. If remote TLS is inactive, the submitted reading and its pending job remain saved. Loopback fixtures may run without TLS.
 
 After a reading commits, the API attempts that exact job and returns **evaluation_status** as **completed** or **pending** when enabled. Completed includes a valid no-match evaluation. New evidence, open-episode refresh, dispatch of only the newly inserted inbox notifications, and job completion commit together. A qualifying repeat preserves the original trigger timestamp and clinical status. An earlier recorded reading can add evidence without moving the latest trigger backward. A failure rolls back the clinical side effects and leaves the submitted reading intact.
 
@@ -212,3 +214,30 @@ SELECT count(*) FILTER (WHERE completed_at IS NULL) AS pending,
 FROM reading_evaluation.job;
 ROLLBACK;
 ~~~
+### Shared API evaluator cutover and rollback
+
+1. Review the pending queue and outstanding claims in a read-only transaction. Keep completed and pending jobs and agree which outstanding submissions can be processed before enabling retries. The upgrade neither creates jobs for historical readings nor changes any existing job.
+2. Verify the migration operator can grant the existing evaluator group. Apply the membership migration during a quiet period, then verify SET-only membership, the absence of direct clinical writes, and the continued availability of patient and clinician roles.
+3. Deploy the backend with **READING_EVALUATION_ENABLED=false**. Verify login and both dashboards with the existing API settings. Enable deliberately after the queue review and check that a new approved synthetic submission completes evaluation. If the remote session has no active TLS, evaluation leaves the job pending. The frontend and scheduled simulator require no change.
+4. To roll back, disable evaluation and redeploy the backend with the flag off. Let active evaluator transactions finish, then reverse the grant with `REVOKE vitanex_reading_evaluator FROM vitanex_api;` if needed. Leave the enqueue trigger, queue, functions, clinical history, and simulation controls in place. Saved readings and pending jobs remain available.
+5. After the shared connection is verified in production, retire the old login and settings separately.
+
+### Retire the former evaluator login after cutover
+
+Check application and operator consumers and confirm the role exists on the intended Neon branch. Run the following catalog checks using an authorized operator. The output contains counts only.
+
+~~~sql
+BEGIN READ ONLY;
+WITH legacy AS (SELECT oid FROM pg_roles WHERE rolname = 'vitanex_reading_evaluator_login')
+SELECT (SELECT count(*) FROM legacy) AS role_present,
+       (SELECT count(*) FROM pg_stat_activity WHERE usesysid IN (SELECT oid FROM legacy)) AS sessions,
+       (SELECT count(*) FROM pg_auth_members m JOIN legacy r
+          ON r.oid IN (m.roleid, m.member, m.grantor)) AS memberships,
+       (SELECT count(*) FROM pg_shdepend d JOIN legacy r ON d.refobjid = r.oid
+          WHERE d.refclassid = 'pg_authid'::regclass) AS shared_dependencies;
+ROLLBACK;
+~~~
+
+If the login has no consumers or sessions, disable `vitanex_reading_evaluator_login` with `NOLOGIN` after approval. Remove the old Render settings `READING_EVALUATION_DB_PASSWORD` and `READING_EVALUATION_SSL_ROOT_CERT`. Remove `neon-ca.pem` only after confirming that the API transport and all other consumers do not reference it. Keep `READING_EVALUATION_ENABLED` and the `vitanex_reading_evaluator` NOLOGIN group.
+
+Before any later role removal, inventory the role's exact grants, ownership, memberships, and shared dependencies across the cluster. Revoke only the former login's identified grants and recheck that sessions, memberships and shared dependencies are zero. Confirm the Neon branch role inventory after any separately approved change. Preserve the queue and scoped functions. This cleanup does not belong in fresh database setup.

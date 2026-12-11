@@ -4,11 +4,12 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import os
-from pathlib import Path
 import secrets
-from statistics import median
 import subprocess
+from statistics import median
+from threading import Barrier
 from time import monotonic, sleep
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import psycopg
@@ -21,12 +22,10 @@ from integration_support import ROOT, Suite
 
 CONTAINER = "vitanex_notification_test_pg18"
 PORT = 55443
-FRESH = "vitanex_patient_eval_fresh"
-UPGRADE = "vitanex_patient_eval_upgrade"
-API = "vitanex_patient_eval_fixture_api"
-EVALUATOR = "vitanex_reading_evaluator_login"
+FRESH = "vitanex_shared_api_eval_fresh"
+UPGRADE = "vitanex_shared_api_eval_upgrade"
+API = "vitanex_shared_api_eval_fixture"
 API_PASSWORD = secrets.token_urlsafe(32)
-EVALUATOR_PASSWORD = secrets.token_urlsafe(32)
 
 
 def admin(database):
@@ -43,24 +42,25 @@ def admin(database):
 
 
 def provision(db):
-    for login, password, groups in (
-        (API, API_PASSWORD, ("vitanex_auth", "vitanex_patient", "vitanex_clinician")),
-        (EVALUATOR, EVALUATOR_PASSWORD, ("vitanex_reading_evaluator",)),
-    ):
-        identifier = sql.Identifier(login)
-        if not db.execute("SELECT EXISTS(SELECT FROM pg_roles WHERE rolname=%s) AS found", (login,)).fetchone()["found"]:
-            db.execute(sql.SQL("CREATE ROLE {} LOGIN NOINHERIT NOBYPASSRLS").format(identifier))
-        db.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(identifier, sql.Literal(password)))
-        for group in groups:
-            db.execute(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET TRUE, ADMIN FALSE")
-                       .format(sql.Identifier(group), identifier))
+    identifier = sql.Identifier(API)
+    if not db.execute("SELECT EXISTS(SELECT FROM pg_roles WHERE rolname=%s) AS found", (API,)).fetchone()["found"]:
+        db.execute(sql.SQL("CREATE ROLE {} LOGIN NOINHERIT NOBYPASSRLS").format(identifier))
+    db.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(identifier, sql.Literal(API_PASSWORD)))
+    for group in ("vitanex_auth", "vitanex_patient", "vitanex_clinician"):
+        db.execute(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET TRUE, ADMIN FALSE")
+                   .format(sql.Identifier(group), identifier))
+
+
+def grant_fixture_evaluator(db):
+    db.execute(sql.SQL("GRANT vitanex_reading_evaluator TO {} WITH INHERIT FALSE, SET TRUE, ADMIN FALSE")
+               .format(sql.Identifier(API)))
 
 
 def configure(database):
     assert database in {FRESH, UPGRADE}
     os.environ.update({
         "DB_HOST": "127.0.0.1", "DB_PORT": str(PORT), "DB_NAME": database, "DB_API_USER": API,
-        "DB_API_PASSWORD": API_PASSWORD, "READING_EVALUATION_DB_PASSWORD": EVALUATOR_PASSWORD,
+        "DB_API_PASSWORD": API_PASSWORD,
         "READING_EVALUATION_ENABLED": "false", "JWT_SECRET_KEY": secrets.token_urlsafe(32),
         "JWT_ALGORITHM": "HS256", "JWT_EXPIRE_MINUTES": "30", "VITANEX_RATE_LIMIT_ENABLED": "false",
         "VITANEX_LOCAL_EMAIL_CHANGE_DEMO": "false",
@@ -80,13 +80,13 @@ def seed(suite):
     """, (suite.plan,))["rule_id"]
 
 
-def bp(suite, systolic, diastolic, *, age=0, device=None, token=None):
+def bp(suite, systolic, diastolic, *, age=0, device=None, token=None, posture="SEATED"):
     return suite.call("POST", "/patients/me/vitals", token or suite.pt1, 201, json={
         "vital_type_id": 1, "source": "MANUAL" if device is None else "DEVICE",
         "recorded_at": (datetime.now(timezone.utc) - timedelta(minutes=age)).isoformat(),
         "device_id": device, "blood_pressure": {"systolic": systolic, "diastolic": diastolic},
         "contexts": [
-            {"context_type": "POSTURE", "context_value": "SEATED"},
+            {"context_type": "POSTURE", "context_value": posture},
             {"context_type": "ACTIVITY_STATE", "context_value": "RESTING"},
             {"context_type": "MEASUREMENT_ATTEMPT", "context_value": "INITIAL"},
         ],
@@ -106,7 +106,17 @@ def benchmark(suite, label):
         if label == "after":
             assert outcome["evaluation_status"] == "completed"
     samples = sorted(samples[1:])
-    print(f"LATENCY {label}: n={len(samples)}, median={median(samples):.2f} ms, max={samples[-1]:.2f} ms")
+    print(f"LATENCY BP POST {label}: n={len(samples)}, median={median(samples):.2f} ms, max={samples[-1]:.2f} ms")
+    for actor, path, token in (
+        ("patient", "/patients/me/dashboard", suite.pt1),
+        ("clinician", "/clinicians/me/dashboard", suite.ct),
+    ):
+        timings = []
+        for _ in range(12):
+            start = monotonic()
+            suite.call("GET", path, token)
+            timings.append((monotonic() - start) * 1000)
+        print(f"LATENCY {actor} dashboard {label}: median={median(timings[2:]):.2f} ms")
 
 
 def check_thresholds(suite):
@@ -154,7 +164,11 @@ def check_thresholds(suite):
 
 
 def check_retry(suite, evaluator):
-    with patch.object(evaluator, "connect", side_effect=ConnectionError):
+    def disconnect(conn):
+        conn.close()
+        raise ConnectionError("Injected connection loss after ingestion commit")
+
+    with patch.object(evaluator, "_transport_verified", side_effect=disconnect):
         result = bp(suite, 185, 95)
     rid = result["reading_id"]
     assert result["evaluation_status"] == "pending" and job(suite, rid)["completed_at"] is None
@@ -186,7 +200,7 @@ def check_retry(suite, evaluator):
     return rid
 
 
-def check_security(suite, evaluator):
+def check_security(suite):
     from backend.db.connection import get_api_connection
 
     oid = suite.one("""
@@ -203,7 +217,7 @@ def check_security(suite, evaluator):
             pass
         else:
             raise AssertionError("Patient could claim evaluator jobs")
-    with evaluator.connect() as conn, conn.transaction(force_rollback=True):
+    with get_api_connection() as conn, conn.transaction(force_rollback=True):
         conn.execute("SET LOCAL ROLE vitanex_reading_evaluator")
         assert conn.execute("""
             SELECT NOT rolbypassrls AND NOT rolsuper AS safe FROM pg_roles WHERE rolname=current_user
@@ -217,7 +231,7 @@ def check_security(suite, evaluator):
         assert conn.execute("SELECT 1 FROM vital_reading WHERE patient_id=%s LIMIT 1", (suite.p1,)).fetchone()
         assert not conn.execute("SELECT 1 FROM vital_reading WHERE patient_id=%s LIMIT 1", (suite.p2,)).fetchone()
     try:
-        with evaluator.connect() as conn:
+        with get_api_connection() as conn, conn.transaction():
             conn.execute("SET LOCAL ROLE vitanex_reading_evaluator")
             assert conn.execute("SELECT * FROM reading_evaluation.claim(%s)", (suite.pending_id,)).fetchone()
     except errors.RaiseException:
@@ -235,8 +249,31 @@ def check_security(suite, evaluator):
 
 
 def install_upgrade(db):
-    with db.cursor() as cur:
-        cur.execute((ROOT / "database/migrations/patient_reading_evaluation.sql").read_text())
+    db.execute((ROOT / "database/migrations/patient_reading_evaluation_api_role.sql").read_text())
+
+
+def check_api_membership(db):
+    row = db.execute("""
+        SELECT inherit_option, set_option, admin_option FROM pg_auth_members
+        WHERE member='vitanex_api'::regrole AND roleid='vitanex_reading_evaluator'::regrole
+    """).fetchone()
+    assert row == {"inherit_option": False, "set_option": True, "admin_option": False}
+    assert db.execute("""
+        SELECT NOT pg_has_role('vitanex_patient','vitanex_reading_evaluator','SET')
+          AND NOT pg_has_role('vitanex_clinician','vitanex_reading_evaluator','SET')
+          AND NOT has_table_privilege('vitanex_api','public.alert','INSERT,UPDATE,DELETE') AS safe
+    """).fetchone()["safe"]
+    for statement in ("SET ROLE vitanex_reading_evaluator", "SELECT reading_evaluation.claim(NULL)",
+                      "INSERT INTO public.alert DEFAULT VALUES"):
+        with db.transaction(force_rollback=True):
+            db.execute("SET LOCAL SESSION AUTHORIZATION vitanex_patient")
+            with db.transaction(force_rollback=True):
+                try:
+                    db.execute(statement)
+                except errors.InsufficientPrivilege:
+                    pass
+                else:
+                    raise AssertionError("Patient principal gained evaluator or alert-write access")
 
 
 def verify_fresh(db):
@@ -248,37 +285,169 @@ def verify_fresh(db):
     """).fetchone()["enabled"]
 
 
+def check_remote_transport(suite, evaluator):
+    for ssl_in_use in (True, False):
+        conn = SimpleNamespace(
+            info=SimpleNamespace(host="db.example.test", hostaddr="192.0.2.1"),
+            pgconn=SimpleNamespace(ssl_in_use=ssl_in_use),
+        )
+        assert evaluator._transport_verified(conn) is ssl_in_use
+    with patch.object(evaluator, "_failure") as failure:
+        assert evaluator.process_one(conn=conn) == "unavailable"
+        failure.assert_not_called()  # Rejected before accessing transaction state or creating a cursor.
+
+    # Use the real route and database, substituting only the transport metadata
+    # for the evaluation preflight after the loopback ingestion has committed.
+    verify_transport = evaluator._transport_verified
+    with patch.object(evaluator, "_transport_verified", side_effect=lambda _: verify_transport(conn)):
+        outcome = bp(suite, 185, 95)
+    reading_id = outcome["reading_id"]
+    assert outcome["evaluation_status"] == "pending"
+    assert suite.count("SELECT count(*) AS n FROM vital_reading WHERE reading_id=%s", (reading_id,)) == 1
+    assert suite.count("SELECT count(*) AS n FROM blood_pressure_detail WHERE reading_id=%s", (reading_id,)) == 1
+    assert suite.count("SELECT count(*) AS n FROM reading_context WHERE reading_id=%s", (reading_id,)) == 3
+    assert job(suite, reading_id) == {"completed_at": None, "attempts": 0}
+    assert suite.count("SELECT count(*) AS n FROM alert_evidence WHERE reading_id=%s", (reading_id,)) == 0
+    assert evaluator.process_one(reading_id) == "completed"
+    assert suite.count("SELECT count(*) AS n FROM alert_evidence WHERE reading_id=%s AND rule_id=%s",
+                       (reading_id, suite.rule)) == 1
+
+
+def check_role_reset(suite, evaluator):
+    from psycopg.pq import TransactionStatus
+
+    from backend.db.connection import get_api_connection
+
+    original = evaluator.evaluate_submission
+
+    def evaluate(conn, reading_id):
+        assert conn.info.transaction_status == TransactionStatus.IDLE
+        for expected in ("before", "after"):
+            with conn.transaction():
+                row = conn.execute("""
+                    SELECT current_user = session_user AS login_role,
+                           nullif(current_setting('app.patient_id',true),'') IS NULL AS no_patient,
+                           nullif(current_setting('app.clinician_id',true),'') IS NULL AS no_clinician
+                """).fetchone()
+                assert all(row.values()), expected
+            if expected == "before":
+                result = original(conn, reading_id)
+        return result
+
+    with patch.object(evaluator, "evaluate_submission", side_effect=evaluate), \
+            patch.object(evaluator, "get_api_connection", side_effect=AssertionError("Extra connection opened")):
+        assert bp(suite, 120, 80)["evaluation_status"] == "completed"
+    with get_api_connection() as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE vitanex_patient")
+        assert evaluator.process_one(conn=conn) == "unavailable"
+        assert conn.execute("SELECT current_user").fetchone()["current_user"] == "vitanex_patient"
+
+
+def check_concurrent_and_reassigned(suite, evaluator):
+    other_cid = suite.c2 if suite.cid == suite.c1 else suite.c1
+    plan = suite.one("""
+        INSERT INTO monitoring_plan(patient_id,clinician_id,plan_name,start_date)
+        VALUES (%s,%s,'Concurrent fixture',current_date-1) RETURNING plan_id
+    """, (suite.p2, other_cid))["plan_id"]
+    rule = suite.one("""
+        INSERT INTO alert_rule(plan_id,vital_type_id,rule_type,measured_component,high_limit,severity)
+        VALUES (%s,1,'THRESHOLD','SYSTOLIC',180,'HIGH') RETURNING rule_id
+    """, (plan,))["rule_id"]
+    with patch.dict(os.environ, {"READING_EVALUATION_ENABLED": "false"}):
+        ids = [bp(suite, value, 95, age=age, token=suite.pt2)["reading_id"]
+               for value, age in ((187, 7), (191, 6))]
+    assert suite.count("SELECT count(*) AS n FROM alert WHERE primary_rule_id=%s", (rule,)) == 0
+    barrier = Barrier(2)
+    original = evaluator._evaluate_rule
+
+    def concurrent_rule(cur, reading, rule):
+        barrier.wait(timeout=2)
+        return original(cur, reading, rule)
+
+    with patch.object(evaluator, "_evaluate_rule", side_effect=concurrent_rule), ThreadPoolExecutor(2) as executor:
+        assert list(executor.map(evaluator.process_one, ids)) == ["completed", "completed"]
+    alert = suite.one("SELECT alert_id,triggered_at FROM alert WHERE primary_rule_id=%s", (rule,))
+    assert suite.count("SELECT count(*) AS n FROM alert WHERE primary_rule_id=%s", (rule,)) == 1
+    alert_id = alert["alert_id"]
+    assert {r["reading_id"] for r in suite.rows(
+        "SELECT reading_id FROM alert_evidence WHERE alert_id=%s", (alert_id,))} == set(ids)
+    assert suite.count("SELECT count(*) AS n FROM notification WHERE alert_id=%s", (alert_id,)) == 2
+
+    suite.db.execute("UPDATE patient SET clinician_id=%s WHERE patient_id=%s", (suite.cid, suite.p2))
+    reading_id = bp(suite, 193, 96, age=5, token=suite.pt2)["reading_id"]
+    assert suite.count("SELECT count(*) AS n FROM alert_evidence WHERE alert_id=%s AND reading_id=%s",
+                       (alert_id, reading_id)) == 1
+    suite.call("GET", f"/alerts/{alert_id}", suite.ct)
+    suite.call("GET", f"/alerts/{alert_id}", suite.other_ct, 404)
+    assert {r["recipient_clinician_id"] for r in suite.rows("""
+        SELECT recipient_clinician_id FROM notification
+        WHERE alert_id=%s AND recipient_clinician_id IS NOT NULL
+    """, (alert_id,))} == {suite.cid, other_cid}
+    assert suite.count("SELECT count(*) AS n FROM notification WHERE alert_id=%s", (alert_id,)) == 3
+    assert suite.one("SELECT triggered_at FROM alert WHERE alert_id=%s", (alert_id,))["triggered_at"] == alert["triggered_at"]
+
+
+def check_rule_types(suite):
+    from psycopg.types.json import Jsonb
+
+    for kind, params, window in (
+        ("TREND_CONSECUTIVE", {"direction": "ABOVE", "threshold": 150, "count": 2}, "1 hour"),
+        ("PERSISTENCE", {"direction": "ABOVE", "threshold": 150, "minimum_count": 2}, "1 hour"),
+        ("BASELINE_DEVIATION", {"direction": "ABOVE", "deviation_percent": 20}, "1 hour"),
+        ("THRESHOLD", None, None),
+    ):
+        suite.db.execute("""
+            INSERT INTO alert_rule(plan_id,vital_type_id,rule_type,measured_component,high_limit,
+                                   context_type,context_value,rule_parameters,evaluation_window,severity)
+            VALUES (%s,1,%s,'SYSTOLIC',150,'POSTURE','SEATED',%s,%s,'MEDIUM')
+        """, (suite.plan, kind, Jsonb(params) if params else None, window))
+    for value, age in ((100, 59), (100, 58), (160, 57)):
+        assert bp(suite, value, 80, age=age)["evaluation_status"] == "completed"
+    wrong_context = bp(suite, 190, 85, age=56, posture="STANDING")["reading_id"]
+    assert suite.count("SELECT count(*) AS n FROM alert_evidence WHERE reading_id=%s AND rule_id<>%s",
+                       (wrong_context, suite.rule)) == 0
+    qualified = bp(suite, 195, 85, age=55)["reading_id"]
+    assert {r["evidence_type"] for r in suite.rows("""
+        SELECT evidence_type FROM alert_evidence WHERE reading_id=%s AND rule_id<>%s
+    """, (qualified, suite.rule))} == {"THRESHOLD", "TREND", "PERSISTENCE", "BASELINE"}
+
+
 def run_tests(database):
     from fastapi.testclient import TestClient
     from backend.main import app
     from backend.services import patient_reading_evaluation as evaluator
 
     with admin(database) as db:
-        existing = db.execute("SELECT to_regclass('reading_evaluation.job') AS existing").fetchone()["existing"]
-        assert bool(existing) == (database == FRESH)
-        if existing:
-            verify_fresh(db)
-            print("PASS complete fresh PostgreSQL 18.7 setup with evaluator trigger")
+        assert db.info.server_version == 180007
+        for table in ("public.patient", "public.vital_reading", "reading_evaluation.job"):
+            assert db.execute(f"SELECT NOT EXISTS (SELECT FROM {table}) AS empty").fetchone()["empty"]
+        verify_fresh(db)
         provision(db)
         configure(database)
         with TestClient(app) as client:
             suite = Suite(db, client)
             seed(suite)
-            if not existing:
-                benchmark(suite, "before")
-                old_readings = suite.count("SELECT count(*) AS n FROM vital_reading")
+            if database == UPGRADE:
+                assert not db.execute("""
+                    SELECT pg_has_role('vitanex_api','vitanex_reading_evaluator','SET') AS can_set
+                """).fetchone()["can_set"]
+                baseline = bp(suite, 120, 80)["reading_id"]
+                queued = job(suite, baseline)
                 install_upgrade(db)
-                assert suite.count("SELECT count(*) AS n FROM vital_reading") == old_readings > 0
-                assert suite.count("SELECT count(*) AS n FROM reading_evaluation.job") == 0
-                print("PASS upgrade preserved historical readings and started with an empty queue")
+                assert job(suite, baseline) == queued and queued["completed_at"] is None
+                print("PASS additive upgrade preserved a pending job")
+            check_api_membership(db)
+            grant_fixture_evaluator(db)
+            benchmark(suite, "before")
             os.environ["READING_EVALUATION_ENABLED"] = "true"
             benchmark(suite, "after")
             suite.step("thresholds, manual and DEVICE, open episode refresh, status and notification deduplication",
                        lambda: check_thresholds(suite))
             suite.pending_id = check_retry(suite, evaluator)
             print("PASS ingestion failure recovery, simultaneous retry, and rollback after a partial evaluation")
-            suite.step("patient and clinician isolation, least privilege and deferred claim rollback",
-                       lambda: check_security(suite, evaluator))
+            suite.step("least privilege, scoped history and deferred claim rollback", lambda: check_security(suite))
+            suite.step("same API connection, committed ingestion and transaction-local role reset",
+                       lambda: check_role_reset(suite, evaluator))
         with patch.object(evaluator, "RETRY_INTERVAL_SECONDS", 0.05), TestClient(app):
             deadline = monotonic() + 5
             while job(suite, suite.pending_id)["completed_at"] is None and monotonic() < deadline:
@@ -289,6 +458,22 @@ def run_tests(database):
                 SELECT count(*) AS n FROM notification WHERE patient_id=%s AND notification_type='CLINICAL_ALERT'
             """, (suite.p1,)) == 4
             print("PASS automatic background recovery completed both rules exactly once")
+        with patch.object(evaluator, "process_pending"), TestClient(app) as client:
+            suite.client = client
+            suite.step("remote plaintext rejected; submitted reading and pending job survive and retry",
+                       lambda: check_remote_transport(suite, evaluator))
+            suite.step("concurrent distinct readings and existing clinician reassignment behavior",
+                       lambda: check_concurrent_and_reassigned(suite, evaluator))
+            suite.step("all rule types and context matching", lambda: check_rule_types(suite))
+            suite.dashboard()
+            suite.call("GET", "/clinicians/me/dashboard", suite.ct)
+        with db.transaction(force_rollback=True):
+            db.execute("REVOKE vitanex_reading_evaluator FROM vitanex_api")
+            assert not db.execute("""
+                SELECT pg_has_role('vitanex_api','vitanex_reading_evaluator','SET') AS can_set
+            """).fetchone()["can_set"]
+            assert db.execute("SELECT count(*)>0 AS preserved FROM reading_evaluation.job").fetchone()["preserved"]
+        print("PASS grant rollback removes API role access without removing job data")
 
 
 

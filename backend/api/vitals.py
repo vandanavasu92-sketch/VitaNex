@@ -355,6 +355,7 @@ def create_vital_reading(
 
     received_at = validate_recorded_at(reading.recorded_at)
 
+    evaluation_status = None
     try:
         with get_api_connection() as conn:
             with conn.transaction():
@@ -385,6 +386,9 @@ def create_vital_reading(
                     # patient role and RLS context are still active.
                     cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
+            if reading.vital_type_id <= 7 and patient_reading_evaluation.enabled():
+                evaluation_status = patient_reading_evaluation.evaluate_submission(conn, reading_id)
+
     except (
         psycopg.IntegrityError,
         psycopg.errors.RaiseException,
@@ -398,8 +402,8 @@ def create_vital_reading(
         "reading_id": reading_id,
         "message": "Vital reading created successfully",
     }
-    if reading.vital_type_id <= 7 and patient_reading_evaluation.enabled():
-        response["evaluation_status"] = patient_reading_evaluation.evaluate_submission(reading_id)
+    if evaluation_status is not None:
+        response["evaluation_status"] = evaluation_status
     return response
 
 @router.get("")
