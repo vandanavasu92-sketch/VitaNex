@@ -1,6 +1,8 @@
 -- Read-only validation for the complete VitaNex synthetic demo dataset.
--- Run only after setup_demo_database.py has completed successfully.
+-- Run after the core and clinical seed transactions commit, before any runtime writes.
 \set ON_ERROR_STOP on
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = public, pg_catalog;
 
 DO $$
 DECLARE
@@ -24,13 +26,6 @@ BEGIN
             ('reading_context', 945345::BIGINT),
             ('scheduled_reading_occurrence', 1236900::BIGINT),
             ('alert_rule', 7200::BIGINT),
-            ('alert', 3000::BIGINT),
-            ('alert_evidence', 4800::BIGINT),
-            ('alert_status_history', 6720::BIGINT),
-            ('clinical_review', 1200::BIGINT),
-            ('clinical_note', 900::BIGINT),
-            ('follow_up', 1200::BIGINT),
-            ('notification', 12600::BIGINT),
             ('vital_type', 9::BIGINT)
         ) AS expected(table_name, expected_count)
     LOOP
@@ -98,73 +93,190 @@ BEGIN
         RAISE EXCEPTION 'Found a scheduled occurrence matched to an incompatible reading';
     END IF;
 
-    IF EXISTS (
-        SELECT 1
+END $$;
+
+\echo Checking clinical seed coverage, evidence, lifecycle, and notifications
+DO $$
+DECLARE
+    seed_at timestamptz;
+    seed_timestamps bigint;
+    mismatches text;
+BEGIN
+    -- All rules use the seed transaction's CURRENT_TIMESTAMP, which is
+    -- also the cutoff for eligible readings and upcoming occurrences.
+    SELECT min(created_at), count(DISTINCT created_at)
+    INTO seed_at, seed_timestamps
+    FROM alert_rule;
+    IF seed_timestamps <> 1 OR seed_at > CURRENT_TIMESTAMP THEN
+        RAISE EXCEPTION 'Expected one past clinical seed transaction timestamp';
+    END IF;
+
+    WITH scheduled_rules AS (
+        SELECT s.plan_id, s.vital_type_id,
+               row_number() OVER (ORDER BY s.plan_id, s.vital_type_id, s.schedule_id) AS position
+        FROM monitoring_schedule s JOIN monitoring_plan p USING (plan_id)
+        WHERE s.vital_type_id BETWEEN 1 AND 7 AND s.schedule_status = 'ACTIVE' AND p.status = 'ACTIVE'
+        ORDER BY s.plan_id, s.vital_type_id, s.schedule_id
+        LIMIT 7200
+    ), expected_rules AS (
+        SELECT plan_id, vital_type_id,
+               CASE WHEN vital_type_id = 1 THEN CASE WHEN position % 2 = 0 THEN 'SYSTOLIC' ELSE 'DIASTOLIC' END END AS component,
+               (ARRAY[55,45,90,65,35,35,8])[vital_type_id] AS low,
+               (ARRAY[180,120,100,250,39,250,30])[vital_type_id] AS high,
+               CASE WHEN position % 20 = 0 THEN 'CRITICAL' WHEN position % 5 = 0 THEN 'HIGH'
+                    WHEN position % 2 = 0 THEN 'MEDIUM' ELSE 'LOW' END AS severity,
+               CASE WHEN position % 20 = 0 THEN 30 ELSE 120 END AS escalation
+        FROM scheduled_rules
+    ), qualifying AS MATERIALIZED (
+        SELECT p.patient_id, p.clinician_id, r.rule_id, r.vital_type_id, r.severity,
+               q.reading_id, q.recorded_at, q.observed_value,
+               row_number() OVER (PARTITION BY r.rule_id ORDER BY q.recorded_at, q.reading_id) AS evidence_position
+        FROM alert_rule r JOIN monitoring_plan p USING (plan_id)
+        CROSS JOIN LATERAL (
+            SELECT v.reading_id, v.recorded_at, value.observed_value
+            FROM vital_reading v LEFT JOIN blood_pressure_detail bp USING (reading_id)
+            CROSS JOIN LATERAL (VALUES (CASE r.measured_component
+                WHEN 'SYSTOLIC' THEN bp.systolic WHEN 'DIASTOLIC' THEN bp.diastolic
+                ELSE v.numeric_value END)) AS value(observed_value)
+            WHERE v.patient_id = p.patient_id AND v.vital_type_id = r.vital_type_id
+              AND v.quality_status = 'VALID' AND v.recorded_at <= seed_at
+              AND (value.observed_value < r.low_limit OR value.observed_value > r.high_limit)
+              AND (r.context_type IS NULL OR EXISTS (
+                  SELECT FROM reading_context c WHERE c.reading_id = v.reading_id
+                    AND c.context_type = r.context_type AND c.context_value = r.context_value
+              ))
+            ORDER BY v.recorded_at, v.reading_id LIMIT 2
+        ) q
+        WHERE r.enabled AND r.rule_type = 'THRESHOLD'
+    ), expected_alerts AS MATERIALIZED (
+        SELECT * FROM qualifying WHERE evidence_position = 1
+        ORDER BY patient_id, rule_id LIMIT 3000
+    ), episodes AS MATERIALIZED (
+        SELECT a.alert_id, a.patient_id, a.clinician_id, a.severity, a.triggered_at,
+               row_number() OVER (ORDER BY a.alert_id) AS position
         FROM alert a
-        JOIN alert_rule ar ON ar.rule_id = a.primary_rule_id
-        JOIN monitoring_plan mp ON mp.plan_id = ar.plan_id
-        WHERE a.patient_id <> mp.patient_id
-           OR a.vital_type_id <> ar.vital_type_id
-           OR a.clinician_id <> (SELECT p.clinician_id FROM patient p WHERE p.patient_id = a.patient_id)
-    ) THEN
-        RAISE EXCEPTION 'Found an alert with inconsistent patient, rule, vital type, or clinician';
-    END IF;
+    ), expected_evidence AS (
+        SELECT a.alert_id, q.*,
+               row_number() OVER (PARTITION BY q.evidence_position ORDER BY a.alert_id) AS position_rank
+        FROM expected_alerts first
+        JOIN qualifying q USING (patient_id, rule_id)
+        JOIN alert a ON a.primary_rule_id = first.rule_id AND a.patient_id = first.patient_id
+    ), expected_reviews AS (
+        SELECT e.*,
+               CASE position % 5 WHEN 0 THEN 'FOLLOW_UP_REQUIRED' WHEN 1 THEN 'CONTINUE_MONITORING'
+                    WHEN 2 THEN 'PATIENT_CONTACTED' WHEN 3 THEN 'NO_ACTION_NEEDED' ELSE 'FALSE_ALARM' END AS outcome
+        FROM episodes e WHERE position <= 1200
+    ), upcoming AS (
+        SELECT o.occurrence_id, p.patient_id
+        FROM scheduled_reading_occurrence o
+        JOIN monitoring_schedule s USING (schedule_id)
+        JOIN monitoring_plan p USING (plan_id)
+        WHERE o.status = 'PENDING' AND o.due_at >= seed_at AND o.due_at >= s.effective_from
+          AND s.schedule_status = 'ACTIVE' AND p.status = 'ACTIVE'
+          AND (o.due_at AT TIME ZONE 'UTC')::date >= p.start_date
+          AND (p.end_date IS NULL OR (o.due_at AT TIME ZONE 'UTC')::date <= p.end_date)
+        ORDER BY o.due_at, o.occurrence_id LIMIT 4200
+    ), expected_notifications AS (
+        SELECT e.patient_id, recipients.patient_id AS recipient_patient_id, recipients.clinician_id AS recipient_clinician_id,
+               'CLINICAL_ALERT' AS kind,
+               CASE e.severity WHEN 'CRITICAL' THEN 'URGENT' WHEN 'HIGH' THEN 'HIGH' ELSE 'NORMAL' END AS priority,
+               e.alert_id, NULL::bigint AS followup_id, NULL::bigint AS occurrence_id
+        FROM episodes e CROSS JOIN LATERAL (VALUES (e.patient_id,NULL::bigint), (NULL::bigint,e.clinician_id)) recipients(patient_id,clinician_id)
+        UNION ALL
+        SELECT f.patient_id, recipients.patient_id, recipients.clinician_id, 'FOLLOWUP_DUE', 'NORMAL', NULL, f.followup_id, NULL
+        FROM follow_up f CROSS JOIN LATERAL (VALUES (f.patient_id,NULL::bigint), (NULL::bigint,f.clinician_id)) recipients(patient_id,clinician_id)
+        UNION ALL
+        SELECT u.patient_id, u.patient_id, NULL, 'UPCOMING_READING', 'LOW', NULL, NULL, u.occurrence_id
+        FROM upcoming u
+    ), expected(table_name, signature) AS (
+        -- Compare the multiset of contract fields, excluding generated surrogate IDs.
+        SELECT 'alert_rule', to_jsonb(ROW(plan_id, vital_type_id, 'THRESHOLD'::text, component, low, high,
+            severity, escalation, true, NULL::text, NULL::text, NULL::jsonb, NULL::interval))
+        FROM expected_rules
+        UNION ALL
+        SELECT 'alert', to_jsonb(ROW(patient_id, clinician_id, rule_id, vital_type_id, severity, recorded_at, recorded_at))
+        FROM expected_alerts
+        UNION ALL
+        SELECT 'alert_evidence', to_jsonb(ROW(alert_id, reading_id, rule_id, 'THRESHOLD'::text, observed_value,
+            NULL::numeric, NULL::numeric, recorded_at,
+            jsonb_build_object('demo',true,'source_reading_id',reading_id,'supporting_reading',evidence_position=2)))
+        FROM expected_evidence WHERE evidence_position = 1 OR position_rank <= 1800
+        UNION ALL
+        SELECT 'alert_status_history', to_jsonb(ROW(alert_id, NULL::text, 'NEW'::text, triggered_at, 'SYSTEM'::text, NULL::bigint))
+        FROM episodes
+        UNION ALL
+        SELECT 'alert_status_history', to_jsonb(ROW(alert_id, 'NEW'::text, 'ACKNOWLEDGED'::text,
+            triggered_at + interval '1 minute', 'CLINICIAN'::text, clinician_id))
+        FROM episodes
+        UNION ALL
+        SELECT 'alert_status_history', to_jsonb(ROW(alert_id, 'ACKNOWLEDGED'::text, 'IN_REVIEW'::text,
+            triggered_at + interval '2 minutes', 'CLINICIAN'::text, clinician_id))
+        FROM episodes WHERE position <= 720
+        UNION ALL
+        SELECT 'alert_status', to_jsonb(ROW(alert_id, CASE WHEN position <= 720 THEN 'IN_REVIEW' ELSE 'ACKNOWLEDGED' END,
+            triggered_at + interval '1 minute', NULL::timestamptz))
+        FROM episodes
+        UNION ALL
+        SELECT 'clinical_review', to_jsonb(ROW(alert_id, clinician_id, seed_at, outcome))
+        FROM expected_reviews
+        UNION ALL
+        SELECT 'clinical_note', to_jsonb(ROW(e.patient_id, e.clinician_id, r.review_id,
+            CASE e.position % 4 WHEN 0 THEN 'ASSESSMENT' WHEN 1 THEN 'PLAN' WHEN 2 THEN 'OBSERVATION' ELSE 'GENERAL' END,
+            jsonb_build_object('demo',true,'source','clinical_demo_data'), seed_at))
+        FROM expected_reviews e JOIN clinical_review r USING (alert_id) WHERE e.position <= 900
+        UNION ALL
+        SELECT 'follow_up', to_jsonb(ROW(e.patient_id, e.clinician_id, r.review_id,
+            CASE e.position % 6 WHEN 0 THEN 'PATIENT_CALL' WHEN 1 THEN 'REMEASURE' WHEN 2 THEN 'MEDICATION_REVIEW'
+                 WHEN 3 THEN 'APPOINTMENT' WHEN 4 THEN 'DEVICE_CHECK' ELSE 'OTHER' END,
+            seed_at, seed_at + make_interval(days => (e.position % 14)::int), 'OPEN'::text, NULL::timestamptz))
+        FROM expected_reviews e JOIN clinical_review r USING (alert_id)
+        UNION ALL
+        SELECT 'notification', to_jsonb(ROW(patient_id, recipient_patient_id, recipient_clinician_id, kind, priority,
+            alert_id, followup_id, occurrence_id, NULL::bigint, 'PENDING'::text, seed_at, NULL::timestamptz, NULL::timestamptz))
+        FROM expected_notifications
+    ), actual(table_name, signature) AS (
+        SELECT 'alert_rule', to_jsonb(ROW(plan_id, vital_type_id, rule_type, measured_component, low_limit, high_limit,
+            severity, escalation_delay_minutes, enabled, context_type, context_value, rule_parameters, evaluation_window))
+        FROM alert_rule
+        UNION ALL
+        SELECT 'alert', to_jsonb(ROW(patient_id, clinician_id, primary_rule_id, vital_type_id, severity, triggered_at, last_triggered_at))
+        FROM alert
+        UNION ALL
+        SELECT 'alert_evidence', to_jsonb(ROW(alert_id, reading_id, rule_id, evidence_type, observed_value,
+            baseline_value, deviation_value, evaluated_at, evidence_details))
+        FROM alert_evidence
+        UNION ALL
+        SELECT 'alert_status_history', to_jsonb(ROW(alert_id, previous_status, new_status, changed_at,
+            changed_by_actor_type, changed_by_clinician_id))
+        FROM alert_status_history
+        UNION ALL
+        SELECT 'alert_status', to_jsonb(ROW(alert_id, status, acknowledged_at, resolved_at))
+        FROM alert
+        UNION ALL
+        SELECT 'clinical_review', to_jsonb(ROW(alert_id, clinician_id, reviewed_at, review_outcome))
+        FROM clinical_review
+        UNION ALL
+        SELECT 'clinical_note', to_jsonb(ROW(patient_id, clinician_id, review_id, note_type, note_details, created_at))
+        FROM clinical_note
+        UNION ALL
+        SELECT 'follow_up', to_jsonb(ROW(patient_id, clinician_id, review_id, followup_type, assigned_at, due_at, status, completed_at))
+        FROM follow_up
+        UNION ALL
+        SELECT 'notification', to_jsonb(ROW(patient_id, recipient_patient_id, recipient_clinician_id, notification_type, priority,
+            alert_id, followup_id, occurrence_id, device_event_id, status, created_at, sent_at, read_at))
+        FROM notification
+    ), differences AS (
+        SELECT table_name, 'missing' AS kind FROM (SELECT * FROM expected EXCEPT ALL SELECT * FROM actual) missing
+        UNION ALL
+        SELECT table_name, 'unexpected' AS kind FROM (SELECT * FROM actual EXCEPT ALL SELECT * FROM expected) unexpected
+    ), problems AS (
+        SELECT table_name, kind, count(*) AS count FROM differences GROUP BY table_name, kind
+    )
+    SELECT string_agg(format('%s %s %s row(s)', table_name, kind, count), '; ' ORDER BY table_name, kind)
+    INTO mismatches FROM problems;
 
-    IF EXISTS (
-        SELECT 1
-        FROM alert_evidence e
-        JOIN alert a ON a.alert_id = e.alert_id
-        JOIN vital_reading vr ON vr.reading_id = e.reading_id
-        WHERE vr.patient_id <> a.patient_id
-           OR vr.vital_type_id <> a.vital_type_id
-           OR vr.quality_status <> 'VALID'
-           OR e.rule_id <> a.primary_rule_id
-    ) THEN
-        RAISE EXCEPTION 'Found alert evidence linked to an incompatible reading';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM clinical_review cr
-        JOIN alert a ON a.alert_id = cr.alert_id
-        WHERE cr.clinician_id <> a.clinician_id
-    ) THEN
-        RAISE EXCEPTION 'Found a clinical review assigned to the wrong clinician';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM clinical_note n
-        JOIN clinical_review cr ON cr.review_id = n.review_id
-        JOIN alert a ON a.alert_id = cr.alert_id
-        WHERE n.patient_id <> a.patient_id
-           OR n.clinician_id <> a.clinician_id
-    ) THEN
-        RAISE EXCEPTION 'Found a clinical note linked to a review with inconsistent ownership';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM follow_up f
-        JOIN clinical_review cr ON cr.review_id = f.review_id
-        JOIN alert a ON a.alert_id = cr.alert_id
-        WHERE f.patient_id <> a.patient_id
-           OR f.clinician_id <> a.clinician_id
-    ) THEN
-        RAISE EXCEPTION 'Found a follow-up linked to a review with inconsistent ownership';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM notification n
-        LEFT JOIN alert a ON a.alert_id = n.alert_id
-        LEFT JOIN follow_up f ON f.followup_id = n.followup_id
-        WHERE (n.alert_id IS NOT NULL AND (a.patient_id <> n.patient_id OR
-               (n.recipient_clinician_id IS NOT NULL AND n.recipient_clinician_id <> a.clinician_id)))
-           OR (n.followup_id IS NOT NULL AND (f.patient_id <> n.patient_id OR
-               (n.recipient_clinician_id IS NOT NULL AND n.recipient_clinician_id <> f.clinician_id)))
-    ) THEN
-        RAISE EXCEPTION 'Found a notification with an inconsistent source or recipient';
+    IF mismatches IS NOT NULL THEN
+        RAISE EXCEPTION 'Clinical seed validation failed: %', mismatches;
     END IF;
 END $$;
 
@@ -189,3 +301,5 @@ FROM (
 ORDER BY table_name;
 
 SELECT 'PASS: synthetic data counts and relationship checks completed' AS validation_result;
+
+ROLLBACK;

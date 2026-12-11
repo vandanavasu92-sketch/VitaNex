@@ -2,7 +2,7 @@
 
 ## Add Reading and patient messages
 
-Add Reading requests the selected vital type with `valid_only=true&limit=5`. The API filters invalid and future readings before limiting. The chart uses the canonical unit, both blood pressure components, step aggregates and sleep session duration. Plotted points remain separate, and categorical glucose results are displayed as device reports without numeric substitution.
+Add Reading requests the selected vital type with `valid_only=true&limit=5`. The API filters invalid and future readings before limiting. The chart uses the canonical unit, both blood pressure components, step aggregates and sleep session duration. Continuous numeric readings connect across gaps of up to seven days. Blood pressure has two series, and same-day readings show times. Steps, sleep and categorical glucose keep their measurement-specific displays.
 
 Patient notification lists derive context from accessible linked follow-ups, occurrences and alerts. Titles, IDs, priority, read state and timestamps are retained. A linked follow-up supplies its type and due date. A linked occurrence supplies the measurement and due time. A linked clinical alert supplies the vital name, with evidence and internal rules kept private. The legacy generator created 4,200 unlinked reminders by cycling through 3,000 patients. That produced 1,200 repeated placeholder groups with no actual scheduled event to disambiguate. The revised seed creates reminders only for linked upcoming occurrences. Existing unlinked rows keep their original text and identity.
 
@@ -70,7 +70,9 @@ The old and revised seed use the same context-free threshold configuration. The 
 - `simulated_device_sync.sql` was successfully applied to Neon production. The applied migration SHA-256 was `0d9a3d50b08a8eefee34dacceeb294103a3eff8b510f197fe52b714286e13d07`.
 - Post-migration verification confirmed **22 public tables, 52 indexes, 35 triggers, and 44 RLS policies**.
 - The new function is owned by `vitanex_owner`, uses `SECURITY DEFINER` with `search_path` set to `pg_catalog, pg_temp`, and grants no execution privilege to `PUBLIC`. The new trigger is enabled.
-- Live functional verification remains pending. Existing device synchronization history was not retrospectively modified.
+- This checkpoint did not verify new synchronization events in production. Existing device synchronization history was not retrospectively modified.
+
+On December 11, the [measurement release smoke check](patient_portal_verification.md#production-snapshot--december-11-2026-2227-utc) verified a simulated smartwatch submission and its evaluation outcome. The release report did not inspect the synchronization event or device timestamp for that reading.
 
 ### Installation on another approved target
 

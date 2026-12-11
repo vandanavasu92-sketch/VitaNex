@@ -7,7 +7,7 @@
 - Worker access to upstream source tables must be provisioned by the database owner using least privilege.
 - Demo data SQL requires upstream demo patients, plans, schedules, and valid readings. Use a disposable database only.
 
-## Monitoring expiry decision (December 3, 2026)
+## Historical monitoring expiry decision (December 3, 2026)
 
 - Accept and display vital readings outside the monitoring schedule window. The dashboard derives EXPIRED from the plan dates without automatically persisting COMPLETED.
 - Incoming abnormal readings should remain eligible for applicable clinical alert rules after the schedule end date. The current evaluator selects enabled rules on stored ACTIVE plans without an end-date filter; COMPLETED or CANCELLED plans do not contribute rules. No fallback rule mechanism or automatic status transition is added in this checkpoint.
@@ -54,6 +54,10 @@ Patient record changes were merged through PR #27 (`222fcfb`). The supplied dash
 
 All eight assigned clinical QA categories were reported passing by the clinician tester: alert lifecycle; reviews and notes; follow-up management; monitoring plans and schedules; invalid input and device compatibility; notification filtering and read status; role-based access; and regression. No functional bugs were reported. The local automated regression output records 243 passing tests, 264 passing subtests, 11 passing Wellness tests and a successful production build. See [clinical runbook](clinical_runbook.md#december-9-2026--clinical-qa-results) for the command, results and limitations.
 
-### Release boundaries
+### Historical release boundaries — December 9, 2026
 
-The live URL is https://vitanex-h2ze.onrender.com. Live clinician navigation was reported successful; the precise revision and environment for the manual mutation and negative tests were not recorded. Final regression following the teammate's consolidated deployment fixes, both demo logins and hosted worker scheduling remain to be confirmed. Further mutation and invalid-request tests must use an isolated synthetic database. The standalone monitoring expiry worker script was excluded from the latest pytest run. The monitoring-expiry decision above remains unchanged; prior lifecycle coverage does not establish every post-end-date alert scenario. External email/SMS delivery and durable worker checkpointing remain future improvements. The non-blocking frontend bundle-size warning is retained as an optimization opportunity. Keep historical benchmark and test results tied to their original environments and revisions.
+The live URL is https://vitanex-h2ze.onrender.com. Live clinician navigation was reported successful; the precise revision and environment for the manual mutation and negative tests were not recorded. Final regression following the teammate's consolidated deployment fixes, both demo logins and hosted worker scheduling remain to be confirmed. Further mutation and invalid-request tests must use an isolated synthetic database. The standalone monitoring expiry worker script was excluded from the latest pytest run. The December 3 decision describes the historical worker path. The final patient API evaluator selects enabled rules only when the reading's UTC date falls inside a stored ACTIVE plan. External email/SMS delivery and durable worker checkpointing remain future improvements. The non-blocking frontend bundle-size warning is retained as an optimization opportunity. Keep historical benchmark and test results tied to their original environments and revisions.
+
+## Final patient evaluation release — December 11, 2026
+
+Production uses the shared API connection with a SET-only evaluator role. Eligible patient API readings enqueue a durable job and receive a targeted evaluation after commit. See the [clinical runbook](clinical_runbook.md#automatic-evaluation-of-patient-api-submissions) for scope, retries and retirement of the previous login, and the [release verification](patient_portal_verification.md#measurement-validation-release--december-11-2026) for the dated production evidence.

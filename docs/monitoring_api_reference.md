@@ -1925,337 +1925,48 @@ Get My Monitoring Schedules
 
 ### POST /patients/me/vitals
 
-Create Vital Reading
+Creates a reading for the authenticated patient. Set `vital_type_id` and provide a timezone-aware `recorded_at` through the current time. `source` defaults to `MANUAL`. For `DEVICE`, provide the ID of an existing compatible device registered to that patient. Manual entries omit `device_id`. Newly registered patients can submit manual entries. Device registration and assignment are outside this API.
 
-**Request body:**
+Supported bounds are inclusive application input limits. They are separate from clinician-defined alert thresholds.
 
-~~~json
-{
-  "required": true,
-  "content": {
-    "application/json": {
-      "schema": {
-        "properties": {
-          "vital_type_id": {
-            "type": "integer",
-            "maximum": 9.0,
-            "minimum": 1.0,
-            "title": "Vital Type Id"
-          },
-          "recorded_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Recorded At"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "MANUAL",
-              "DEVICE"
-            ],
-            "title": "Source",
-            "default": "MANUAL"
-          },
-          "device_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 9.223372036854776e+18,
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Id"
-          },
-          "numeric_value": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Numeric Value"
-          },
-          "raw_value": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "HI",
-                  "LO"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Raw Value"
-          },
-          "blood_pressure": {
-            "anyOf": [
-              {
-                "properties": {
-                  "systolic": {
-                    "type": "integer",
-                    "maximum": 32767.0,
-                    "exclusiveMinimum": 0.0,
-                    "title": "Systolic"
-                  },
-                  "diastolic": {
-                    "type": "integer",
-                    "maximum": 32767.0,
-                    "exclusiveMinimum": 0.0,
-                    "title": "Diastolic"
-                  }
-                },
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "systolic",
-                  "diastolic"
-                ],
-                "title": "BloodPressureDetail",
-                "description": "Systolic and diastolic blood pressure values."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "steps": {
-            "anyOf": [
-              {
-                "properties": {
-                  "activity_date": {
-                    "type": "string",
-                    "format": "date",
-                    "title": "Activity Date"
-                  },
-                  "total_steps": {
-                    "type": "integer",
-                    "maximum": 2147483647.0,
-                    "minimum": 0.0,
-                    "title": "Total Steps"
-                  },
-                  "completeness_status": {
-                    "type": "string",
-                    "enum": [
-                      "PARTIAL",
-                      "COMPLETE"
-                    ],
-                    "title": "Completeness Status"
-                  },
-                  "activity_type": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "WALKING",
-                          "RUNNING",
-                          "MIXED"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "title": "Activity Type"
-                  }
-                },
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "activity_date",
-                  "total_steps",
-                  "completeness_status"
-                ],
-                "title": "StepDetail",
-                "description": "Daily step aggregate."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sleep": {
-            "anyOf": [
-              {
-                "properties": {
-                  "sleep_start": {
-                    "type": "string",
-                    "format": "date-time",
-                    "title": "Sleep Start"
-                  },
-                  "sleep_end": {
-                    "type": "string",
-                    "format": "date-time",
-                    "title": "Sleep End"
-                  },
-                  "session_type": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "NIGHT",
-                          "NAP"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "title": "Session Type"
-                  },
-                  "interruption_details": {
-                    "anyOf": [
-                      {
-                        "additionalProperties": true,
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "title": "Interruption Details"
-                  }
-                },
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "sleep_start",
-                  "sleep_end"
-                ],
-                "title": "SleepDetail",
-                "description": "Patient sleep session."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "contexts": {
-            "items": {
-              "properties": {
-                "context_type": {
-                  "type": "string",
-                  "maxLength": 30,
-                  "minLength": 1,
-                  "title": "Context Type"
-                },
-                "context_value": {
-                  "type": "string",
-                  "maxLength": 30,
-                  "minLength": 1,
-                  "title": "Context Value"
-                }
-              },
-              "additionalProperties": false,
-              "type": "object",
-              "required": [
-                "context_type",
-                "context_value"
-              ],
-              "title": "ReadingContext",
-              "description": "Context associated with a vital measurement."
-            },
-            "type": "array",
-            "maxItems": 3,
-            "title": "Contexts"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "vital_type_id",
-          "recorded_at"
-        ],
-        "title": "VitalReadingCreate",
-        "description": "Request model for manual and simulated device readings."
-      }
-    }
-  }
-}
-~~~
+| Vital type ID | Measurement | Required value |
+| ---: | --- | --- |
+| 1 | Blood Pressure | `blood_pressure` with integer systolic 40–300 and diastolic 20–200 mmHg. Systolic must exceed diastolic. |
+| 2 | Heart Rate | `numeric_value` 20–300 bpm |
+| 3 | SpO₂ | `numeric_value` 1–100% |
+| 4 | Blood Glucose | Either `numeric_value` 10–1000 mg/dL or `raw_value` of `HI` or `LO` |
+| 5 | Body Temperature | `numeric_value` 25–45 °C |
+| 6 | Body Weight | `numeric_value` 1–500 kg |
+| 7 | Respiratory Rate | `numeric_value` 1–100 breaths/min |
+| 8 | Steps | `steps` with integer `total_steps` from 0 to 100,000, finite `activity_date` through today's UTC date, and `completeness_status` of `PARTIAL` or `COMPLETE`. Optional `activity_type` is `WALKING`, `RUNNING`, or `MIXED`. |
+| 9 | Sleep | `sleep` with ordered timezone-aware `sleep_start` and `sleep_end` through the current instant, spanning 1–1,440 actual elapsed minutes. Optional `session_type` is `NIGHT` or `NAP`. Optional `interruption_details` is a JSON object with finite values. |
 
-**OpenAPI response definitions:**
+Scalar numeric values support up to two decimal places and must be finite. Structured measurements omit scalar and raw values. Up to three context entries are allowed, with no repeated context type. Available contexts depend on the measurement.
+
+Example request for a manual heart rate reading. Replace the recorded timestamp with the actual measurement time for your fixture.
 
 ~~~json
 {
-  "201": {
-    "description": "Successful Response",
-    "content": {
-      "application/json": {
-        "schema": {}
-      }
-    }
-  },
-  "422": {
-    "description": "Validation Error",
-    "content": {
-      "application/json": {
-        "schema": {
-          "properties": {
-            "detail": {
-              "items": {
-                "properties": {
-                  "loc": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "integer"
-                        }
-                      ]
-                    },
-                    "type": "array",
-                    "title": "Location"
-                  },
-                  "msg": {
-                    "type": "string",
-                    "title": "Message"
-                  },
-                  "type": {
-                    "type": "string",
-                    "title": "Error Type"
-                  },
-                  "input": {
-                    "title": "Input"
-                  },
-                  "ctx": {
-                    "type": "object",
-                    "title": "Context"
-                  }
-                },
-                "type": "object",
-                "required": [
-                  "loc",
-                  "msg",
-                  "type"
-                ],
-                "title": "ValidationError"
-              },
-              "type": "array",
-              "title": "Detail"
-            }
-          },
-          "type": "object",
-          "title": "HTTPValidationError"
-        }
-      }
-    }
-  }
+  "vital_type_id": 2,
+  "recorded_at": "2026-12-11T22:19:00Z",
+  "source": "MANUAL",
+  "numeric_value": 78
 }
 ~~~
+
+Example HTTP 201 response for an eligible reading when patient evaluation is enabled:
+
+~~~json
+{
+  "reading_id": 123,
+  "message": "Vital reading created successfully",
+  "evaluation_status": "completed"
+}
+~~~
+
+`evaluation_status` is `completed` or `pending` for eligible clinical submissions with evaluation enabled. It is omitted for wellness readings or with evaluation disabled. A pending job can retry after the reading commits, and completed includes a successful evaluation that found no rule match. The [clinical runbook](clinical_runbook.md#automatic-evaluation-of-patient-api-submissions) describes the scope and retry behavior.
+
+HTTP 422 request-validation errors report safe field locations, messages and error types in `detail` without echoing the invalid raw input. Route-level input checks may return a descriptive string in `detail`. Database integrity conflicts return HTTP 409. Rejected request validation creates no reading or evaluator job.
 
 ### GET /patients/me/vitals
 

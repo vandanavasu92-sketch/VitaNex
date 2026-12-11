@@ -2,179 +2,120 @@
 
 **Team Cognix 3.0**
 
-VitaNex is a database backed academic application for recording home measurements, monitoring patient health trends and coordinating clinical follow-up. It integrates a React frontend, FastAPI backend and PostgreSQL database with separate patient and clinician portals.
+VitaNex is a synthetic academic demonstration of remote patient monitoring. It brings home measurements, monitoring adherence, alert evidence and clinical follow-up into separate patient and clinician portals. Its measurement limits support the application's data contract and have no clinical validation. Use synthetic data only.
 
-**Live application:** https://vitanex-h2ze.onrender.com
+- [Live application](https://vitanex-h2ze.onrender.com)
+- Live backend at `https://vitanex-api.onrender.com` with [API docs](https://vitanex-api.onrender.com/docs) and a [health check](https://vitanex-api.onrender.com/health)
+- [Patient guide](docs/patient_guide.pdf) and [clinician guide](docs/clinician_user_guide.pdf)
 
-Academic demonstration using synthetic data only; not intended for clinical use. The hosted application may take time to start. Use the approved demonstration credentials supplied with the final project page; do not use real patient information.
+Use demonstration credentials from the approved distribution channel. The hosted application may take time to start.
 
-## User guides and demo access
-
-| Role | Demo email | Guide |
-| --- | --- | --- |
-| Patient | amy.powell@vitanex.example | [Illustrated patient guide](docs/patient_guide.pdf) |
-| Clinician | vincent.jones@vitanex.example | [Illustrated clinician guide](docs/clinician_user_guide.pdf) |
-
-## Application functionality
+## What VitaNex supports
 
 | Patient portal | Clinician portal |
 | --- | --- |
-| Home dashboard and vital trends | Clinical overview and priority alerts |
-| Manual and simulated device measurements | Assigned patient search and detailed records |
-| Measurement history and Wellness (steps and sleep) | Vital trends, device history and monitoring adherence |
-| Monitoring plan and device status | Monitoring plan, schedule and clinical alert rule management |
-| Follow-up tasks and notifications | Alert evidence, lifecycle, reviews and clinical notes |
-| Profile and permitted contact updates | Follow-up assignment, editing, completion and cancellation |
+| Dashboard, reading entry and trends, measurement history, and Wellness | Workload overview, priority alerts, assigned-patient search and records |
+| Monitoring plan, scheduled measurements and read-only device history | Vital trends, device history, adherence, plan and schedule configuration |
+| Follow-ups, inbox notifications and permitted profile updates | Clinical alert rules, status transitions, evidence, reviews, notes and follow-ups |
 
-Patients access their own records; clinicians access assigned patients. Authentication, authorization and database row-level security enforce role-specific access. Both portals support notifications.
+Newly registered patients can submit manual readings. Simulated device submissions require an existing compatible device registered to the patient. The patient portal has no device registration or assignment workflow and the demo uses simulated devices.
 
-## Architecture and technology
+### Nine vital measurements
 
-```text
-Patient / Clinician browser
-          |
-     React + Vite
-          |
-     FastAPI REST API (JWT authentication, Pydantic validation)
-          |
-     PostgreSQL (constraints, indexes, roles, RLS)
-          |
-     Clinical and monitoring workers / scoped synthetic simulation
-```
+Bounds are inclusive. Clinical thresholds configured by clinicians serve a separate purpose.
 
-- Frontend: React, Vite, React Router, Recharts and Lucide icons.
-- Backend: Python, FastAPI, psycopg, Pydantic, JWT and Argon2 password hashing.
-- Database: PostgreSQL 14.8 in local development; Neon PostgreSQL 18.7 used in hosted performance validation.
-- Deployment: Render application and Neon database; GitHub Actions scheduled simulation infrastructure.
-- Testing: pytest, PostgreSQL SQL suites, Node test runner and Playwright.
+| Vital | Supported input |
+| --- | --- |
+| Blood Pressure | 40–300 mmHg systolic and 20–200 mmHg diastolic, both integers, with systolic greater than diastolic |
+| Heart Rate | 20–300 bpm |
+| SpO₂ | 1–100% |
+| Blood Glucose | 10–1000 mg/dL or one HI/LO indicator |
+| Body Temperature | 25–45 °C |
+| Body Weight | 1–500 kg |
+| Respiratory Rate | 1–100 breaths/min |
+| Steps | 0–100,000 integer steps/day, with a finite UTC activity date through today |
+| Sleep | 1–1,440 elapsed minutes/session, with ordered timezone-aware timestamps and no future time |
 
+Add Reading displays ranges, reports field errors and rechecks the payload before submission. FastAPI independently validates the request and PostgreSQL checks stored values and structured details. Numeric scalars support up to two decimal places at ingestion. See [measurement validation and production verification](docs/patient_portal_verification.md#measurement-validation-release--december-11-2026) and the [API contract](docs/monitoring_api_reference.md#post-patientsmevitals).
 
-## Database and reproducible data
+## Architecture and security
 
-The documented baseline contains 22 core public tables, 3,652,304 records, 1,175,055 vital readings, 1,236,900 scheduled occurrences, 3,000 patients and 60 clinicians. The optimized local database occupied 745,218,851 bytes. These are benchmark snapshot counts, not live totals; corrected clinical seed counts depend on qualifying evidence.
+- **Frontend:** React, Vite, React Router, Recharts and Lucide. Render hosts the static frontend and FastAPI backend. The frontend uses the same-origin `/api` route. Vite proxies it to the loopback backend during development.
+- **Backend:** FastAPI, Pydantic, psycopg, JWT authentication and Argon2 password hashing. The API derives patient and clinician identities from the authenticated session. PostgreSQL role grants and row-level security restrict patients to their own records and clinicians to authorized assigned-patient data.
+- **Patient reading evaluation:** Eligible clinical submissions enqueue a durable job with the reading. After commit, the API reuses its database connection in a separate transaction and explicitly assumes a scoped SET-only evaluator role. It evaluates rules, creates or refreshes an alert, preserves clinical status and the first trigger time, and deduplicates evidence and inbox notifications. Failed evaluations leave the reading saved and the job retryable.
+- **Database and simulation:** Neon PostgreSQL 18.7 hosts `public`, `simulation` and `reading_evaluation`. The [complete ERD](docs/erd/vitanex_erd.svg) describes all 27 tables. The [simulation runbook](docs/incremental_simulation.md) covers approved synthetic scope, execution controls, storage checks, the GitHub Actions schedule and manual supervision. The historical maintenance worker is separate from patient reading evaluation.
 
-The [final schema](database/setup_database.sql) and [ER diagram](docs/vitanex_erd.mmd) describe the relational model. Synthetic data is generated using Python and loaded in foreign-key order using PostgreSQL COPY. The [synthetic data guide](docs/phase2_synthetic_data_guide.md) and [loading metrics](docs/data_loading_metrics.md) document sources, distributions, table counts, storage and loading times.
+The **December 11, 2026, 22:27 UTC production snapshot** contained **1,180,377 readings, 27 tables and 60 indexes**. See the [dated verification and per-vital counts](docs/patient_portal_verification.md#production-snapshot--december-11-2026-2227-utc). The historical benchmark database contained 22 public tables and 1,175,055 readings. The [final performance report](docs/phase7_performance_report.md) is the canonical benchmark reference. The [local dashboard API experiment](docs/query_performance_notes.md#7-final-dashboard-and-adherence-api-measurements) observed 53,911 ms before optimization and 63.85 ms afterward. Isolated SQL timings measure a separate workload. These experiments do not establish live Render latency or production concurrency guarantees.
 
-## Local setup
+## Entity relationship diagrams
 
-### 1. Prerequisites
+| View | SVG | Print PDF |
+| --- | --- | --- |
+| Complete schema (27 tables) | [SVG](docs/erd/vitanex_erd.svg) | [A0 PDF](docs/erd/vitanex_erd.pdf) |
+| Core entities | [SVG](docs/erd/core_entities.svg) | [A3 PDF](docs/erd/core_entities.pdf) |
+| Vital measurements | [SVG](docs/erd/vital_measurements.svg) | [A3 PDF](docs/erd/vital_measurements.pdf) |
+| Monitoring and clinical workflows | [SVG](docs/erd/monitoring_clinical_workflows.svg) | [A1 PDF](docs/erd/monitoring_clinical_workflows.pdf) |
+| Simulation and reading evaluation | [SVG](docs/erd/simulation_reading_evaluation.svg) | [A3 PDF](docs/erd/simulation_reading_evaluation.pdf) |
 
-Install Git, Docker Desktop, Python 3.12 and Node.js compatible with Vite 8 (Node 22.12+ on the Node 22 release line). Start Docker and verify `docker ps` succeeds.
+All views derive from the [editable Mermaid source](docs/vitanex_erd.mmd). Focused views repeat relevant reference tables and show relationships within their scope.
+
+## Reproduce locally
+
+### 1. Install the verified toolchain
+
+Use Git, Docker, **Python 3.11.1**, **Node.js 20.20.2**, and PostgreSQL 18.7. The language versions are recorded in [`.python-version`](.python-version) and [`frontend/.node-version`](frontend/.node-version).
 
 ```bash
 git clone https://github.com/vandanavasu92-sketch/VitaNex.git
 cd VitaNex
 python -m venv .venv
-```
-
-Activate the environment: macOS/Linux `source .venv/bin/activate`; Windows PowerShell `.venv\Scripts\Activate.ps1`.
-
-```bash
-python -m pip install -r requirements.txt
+source .venv/bin/activate
 python -m pip install -r requirements-test.txt
 npm --prefix frontend ci
+(cd frontend && npx playwright install chromium)
 ```
 
-### 2. Start PostgreSQL
+On PowerShell, activate with `.venv\Scripts\Activate.ps1`. Use `requirements.txt` alone for a runtime-only Python environment. The test requirements include it. Provision Chromium for browser tests. Linux runners may also require Playwright's documented browser system dependencies.
 
-Use a local PostgreSQL Docker container. For a new container, choose a private local password to replace `CHOOSE_LOCAL_PASSWORD` in the following command. Do not commit it.
+### 2. Start a fresh local database
+
+Choose an unused container name, **new volume** and free port. This example binds the database to loopback and mounts the PostgreSQL 18 volume at `/var/lib/postgresql`. Set `POSTGRES_PASSWORD` privately in the current shell before the Docker command and remove it from the shell after use. Preserve older databases and volumes.
 
 ```bash
-docker volume create vitanex_pgdata
-docker run -d --name vitanex_postgres -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=CHOOSE_LOCAL_PASSWORD -p 5401:5432 -v vitanex_pgdata:/var/lib/postgresql/data postgres:14.8
-docker exec vitanex_postgres pg_isready -U postgres
+docker volume create vitanex_pg18_data
+docker run -d --name vitanex_pg18 -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD \
+  -p 127.0.0.1:55444:5432 -v vitanex_pg18_data:/var/lib/postgresql postgres:18.7
+docker exec vitanex_pg18 pg_isready -U postgres -d postgres
+python setup_demo_database.py --container vitanex_pg18 --database vitanex_pg18_demo
 ```
 
-If using an existing container, substitute its name and host port throughout the instructions. Do not remove existing volumes or databases.
+Wait for database readiness before running the loader. It requires a local administrator able to create databases and roles and grant memberships. It refuses an existing database name, runs [ordered setup](database/setup_database.sql), generates and loads synthetic data, seeds clinical examples and validates the result. For schema-only setup, run `database/setup_database.sql` in an empty database with psql `ON_ERROR_STOP` and the included files available at their relative paths. See the [synthetic data guide](docs/phase2_synthetic_data_guide.md).
 
-### 3. Generate and load the database
+**Existing database upgrade.** Use a verified recovery point and the applicable additive migrations, in setup order, as the authorized schema owner and role grantor. Establish which migrations are already installed. The evaluator schema must precede the SET-only membership migration. Audit for compatibility before applying `vital_measurement_validation.sql`, preserve its `NOT VALID` checks and verify the resulting catalog. See the [clinical cutover runbook](docs/clinical_runbook.md#shared-api-evaluator-cutover-and-rollback) and [validation rollout notes](docs/patient_portal_verification.md#measurement-validation-release--december-11-2026). Existing deployments use this upgrade path in place of the fresh loader and seed.
+
+### 3. Configure and start the app
+
+Copy [`.env.example`](.env.example) to an untracked `.env` if one does not exist. For this example use `DB_HOST=127.0.0.1`, `DB_PORT=55444`, `DB_NAME=vitanex_pg18_demo`, `DB_CONTAINER=vitanex_pg18` and `DB_API_USER=vitanex_api`. Set the API role password on the **local** database using an interactive administrator psql session and `\password vitanex_api`, then set `DB_API_PASSWORD` to the same value. Generate and set a private `JWT_SECRET_KEY`. Preserve existing authentication settings and keep demo reset and email-change options disabled outside disposable fixtures.
+
+The API login needs the authentication, patient and clinician role memberships. Leave `READING_EVALUATION_ENABLED=false` until the evaluator migrations and the SET-only membership have been verified. Then opt in locally with `READING_EVALUATION_ENABLED=true` if testing automatic alert evaluation. This path uses the API login and requires no separate evaluator password. Leave worker credentials unset unless running the approved [local maintenance worker](docs/clinical_runbook.md#5-run-one-local-maintenance-worker-cycle).
 
 ```bash
-python setup_demo_database.py --container vitanex_postgres --database vitanex_phase2_demo
+python scripts/setup_clinical_demo_accounts.py --container vitanex_pg18 --database vitanex_pg18_demo
 ```
 
-The loader generates core and monitoring CSVs, creates a fresh database, installs the schema, indexes, constraints and security policies, loads the data, seeds clinical workflows and runs validation. It refuses an existing database name. Use a new name for another load; never run against production.
-
-### 4. Configure database access and authentication
-
-Copy `.env.example` to `.env` (macOS/Linux: `cp .env.example .env`; PowerShell: `Copy-Item .env.example .env`). Do not overwrite an existing configuration. Set `DB_HOST=localhost`, `DB_PORT=5401`, `DB_NAME=vitanex_phase2_demo`, `DB_CONTAINER=vitanex_postgres` and `DB_API_USER=vitanex_api` for the example setup.
-
-The schema creates the restricted API role and grants the auth, patient and clinician roles. Set its password interactively:
+The script prompts for a temporary local password and prints the synthetic sign-in email addresses. Run the backend and frontend in separate terminals:
 
 ```bash
-docker exec -it vitanex_postgres psql -U postgres -d vitanex_phase2_demo
-```
-
-At the psql prompt:
-
-```sql
-\password vitanex_api
-\q
-```
-
-Set `DB_API_PASSWORD` in `.env` to that password. Generate a private JWT secret with `python -c "import secrets; print(secrets.token_hex(32))"` and set `JWT_SECRET_KEY`. Configure a separate worker login using the [clinical runbook](docs/clinical_runbook.md) if running background processing; never grant the service role to the API login. Keep local demo reset and email-change switches disabled on public deployments.
-
-### 5. Enable local demo accounts
-
-```bash
-python scripts/setup_clinical_demo_accounts.py --container vitanex_postgres --database vitanex_phase2_demo
-```
-
-Enter and confirm a temporary password when prompted. Use the patient and clinician email addresses returned by the script and the chosen password. Local synthetic accounts may differ from hosted demo accounts.
-
-### 6. Run the application
-
-In separate terminals at the repository root (activate the Python environment for the API):
-
-```bash
-python -m uvicorn backend.main:app --reload --port 8000
-```
-
-```bash
+python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 npm --prefix frontend run dev
 ```
 
-Open http://localhost:5173. API documentation is available at http://127.0.0.1:8000/docs. The frontend development proxy forwards `/api` to port 8000.
+Open `http://localhost:5173`. The local API reference is at `http://127.0.0.1:8000/docs`.
 
-For a production frontend build, run `npm --prefix frontend run build`. For background processing, configure the separate worker login and follow the [clinical runbook](docs/clinical_runbook.md) and [simulation guide](docs/incremental_simulation.md). `python -m backend.services.run_workers` runs one cycle, not a scheduler.
+## Verification and limitations
 
-## Repository organization
+Use the [integration testing guide](tests/INTEGRATION_README.md#final-measurement-validation-regression--december-11-2026) for the final backend, browser, database, evaluator and build commands. Use isolated local fixtures for tests that write data. The final local release verification passed 236 backend tests, 1,007 subtests, 18 frontend tests, 62 database integrity checks and the production build. One standalone helper was deselected. All nine vitals passed manual UI validation.
 
-| Path | Purpose |
-| --- | --- |
-| `backend/` | Authentication, patient and clinician APIs, monitoring and background services |
-| `frontend/` | Patient and clinician React portals |
-| `database/schema/` | Core, vital, monitoring and clinical table definitions |
-| `database/indexes/` | Query indexes |
-| `database/constraints/` | Integrity functions and triggers |
-| `database/security/` | Database roles, grants and row-level security |
-| `data/generators/` | Reproducible synthetic data generation |
-| `data/loaders/` | Data loading scripts |
-| `tests/` | Database, backend, data and frontend tests |
-| `docs/` | User guides and technical documentation |
-| `.github/workflows/` | Automation workflows |
+Delivery is limited to in-app notifications. Free hosting may pause the API retry loop while the service sleeps. Historical seeded alert correction is deferred because complete rule revision history is unavailable. Longitudinal safety and physical device integration are outside this synthetic academic project.
 
-## Testing
-
-Use isolated local databases for tests that modify data or send invalid requests. See the [integration testing guide](tests/INTEGRATION_README.md) for database fixtures and integration procedures.
-
-```bash
-python -m pytest tests/backend tests/data --ignore=tests/backend/test_monitoring_expiry_workers.py -q
-node --test tests/frontend/*.test.mjs
-npm --prefix frontend run build
-```
-
-The standalone monitoring expiry worker script requires separate isolated verification. Do not run mutation tests or seed scripts against hosted demo data. Keep `.env`, database dumps, generated CSVs, virtual environments and dependencies out of public submissions.
-
-## Technical documentation
-
-| Resource | Coverage |
-| --- | --- |
-| [Patient portal verification](docs/patient_portal_verification.md) and [integration](docs/patient_portal_integration.md) | Patient workflows and integration |
-| [Monitoring implementation](docs/monitoring_implementation.md) and [API reference](docs/monitoring_api_reference.md) | Devices, readings, schedules and adherence |
-| [Clinical instructions](docs/clinical_guide.md), [runbook](docs/clinical_runbook.md) and [integration](docs/clinical_integration_notes.md) | Alerts, reviews, notes, follow-ups, notifications and worker setup |
-| [Performance report](docs/phase7_performance_report.md) | Application queries, scale experiments, execution plans, timings and optimization trade-offs |
-| [Incremental simulation](docs/incremental_simulation.md) | Scoped simulation, storage safeguards and execution controls |
-| [Patient portal review](docs/patient_portal_review.md) | Data-quality findings and historical synthetic alert remediation limitations |
-
-The performance report documents 17 of 23 local queries improving and eight selected Neon queries improving after targeted indexing and occurrence RLS optimization. Historical synthetic alerts may lack qualifying evidence despite the corrected generator. External email/SMS delivery is not implemented. Scheduled production activation and hosted worker operation require deployment verification.
+Further reading: [monitoring implementation](docs/monitoring_implementation.md), [clinical workflows](docs/clinical_runbook.md), [patient portal review](docs/patient_portal_review.md), [loading and storage metrics](docs/data_loading_metrics.md), and the [final performance report](docs/phase7_performance_report.md).

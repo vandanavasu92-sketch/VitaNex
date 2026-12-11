@@ -1,4 +1,4 @@
-﻿# VitaNex â€” Patient Portal Integration and Verification
+﻿# VitaNex — Patient Portal Integration and Verification
 
 **Team:** Cognix 3.0
 **Verification date:** December 5, 2026
@@ -113,35 +113,27 @@ HTTP 401, 403, 404 and 422 responses are expected in designated negative scenari
 | `tests/frontend/vite.e2e.config.mjs` | Isolated test frontend/API configuration |
 | `tests/backend/run_disposable_integration.py` | Internal backend/data/worker coordinator; do not run directly on source database |
 
-Use an initialized **local synthetic** PostgreSQL database named `vitanex`, with the shared schema, synthetic data, database roles and working API/worker credentials. See the existing root `README.md`, `tests/INTEGRATION_README.md` and `.env.example` for initialization. Git does not contain the running local database or its Docker volume. A fresh empty schema is insufficient for the complete dataset audit.
+For this historical combined runner, use an initialized **local synthetic** PostgreSQL 18.7 database named `vitanex`, with the shared schema, synthetic data, database roles and working API/worker credentials. See the existing root `README.md`, `tests/INTEGRATION_README.md` and `.env.example` for initialization. Git does not contain the running local database or its Docker volume. A fresh empty schema is insufficient for the complete dataset audit.
 
 Install dependencies if not already installed (PowerShell, repository root):
 
 ```powershell
-python -m pip install -r requirements.txt -r requirements-test.txt
+python -m pip install -r requirements-test.txt
 cd frontend
 npm.cmd ci
 npx.cmd playwright install chromium
 cd ..
 ```
 
-Use `npm.cmd install` if the checkout does not have a lockfile. Use the appropriate local Python environment. These installation commands are setup guidance, not a separate installation verification performed during this run.
+Use Python 3.11.1 and Node 20.20.2 for the final checkout. Keep the checked-in lockfile and use `npm ci`. These installation commands are setup guidance, not a separate installation verification performed during this run.
 
 Configure root `.env` privately using `.env.example` (do not overwrite an existing working configuration). Required settings include `DB_HOST` (localhost/127.0.0.1/::1), `DB_NAME=vitanex`, `DB_PORT` (5401 in the original Docker setup), `DB_API_USER`, `DB_API_PASSWORD`, `DB_WORKER_USER`, `DB_WORKER_PASSWORD`, and `JWT_SECRET_KEY`. `DB_ADMIN_USER` defaults to `postgres`. Keep demo flags disabled for normal use. The runner sets reset mode for its child processes and disables demo email changes. Never commit real credentials.
 
 ## 6. How to reproduce the results
 
-### 6.1 Check out the integration branch (after it has been pushed)
+### 6.1 Select the checkout
 
-Start from a clean working tree; commit or safely preserve personal changes before switching branches.
-
-```powershell
-git fetch origin
-git switch integration/patient-portal
-git pull --ff-only origin integration/patient-portal
-```
-
-For a teammate without a local branch, replace the switch command with `git switch --track origin/integration/patient-portal`. Record `git rev-parse HEAD` with the test result to identify the exact tested revision.
+For final reproduction use the approved release on `main` and record `git rev-parse HEAD`. The dates and results in this guide describe the earlier patient portal integration. Use the [final regression instructions](../tests/INTEGRATION_README.md#final-measurement-validation-regression--december-11-2026) for the December 11 measurement validation release.
 
 ### 6.2 Prepare the environment
 

@@ -7,7 +7,7 @@ VitaNex provides clinicians with a centralized workspace to monitor assigned pat
 ## Getting started
 
 1. Open https://vitanex-h2ze.onrender.com.
-2. Select Clinician and sign in using the dedicated demonstration credentials provided in the [illustrated clinician guide](clinician_user_guide.pdf).
+2. Select Clinician and sign in with credentials from the project's approved demonstration distribution channel. See the [illustrated clinician guide](clinician_user_guide.pdf) for navigation.
 3. Open Clinical Overview and use the navigation menu to access clinical workflows.
 
 ## Portal navigation

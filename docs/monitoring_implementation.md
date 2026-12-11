@@ -435,10 +435,8 @@ for the existing dataset and query performance documentation.
   compatibility rule is independently enforced in PostgreSQL.
 - Patient reassignment with an existing active monitoring plan
   requires coordinated plan lifecycle management.
-- The existing dashboard and dedicated adherence API use
-  separate implementations of the same calculation.
-- External notification delivery and clinical production
-  deployment are outside the current project scope.
+- Both dashboards and the dedicated adherence API share the calculation in `backend/services/monitoring_adherence.py`.
+- External notification delivery and medically validated clinical deployment are outside the project scope. The hosted service is a synthetic academic demonstration.
 - Full-scale concurrent worker throughput has not been benchmarked.
 - The updated schema was installed from scratch and successfully
   loaded with the complete synthetic dataset on December 7, 2026.
@@ -446,8 +444,7 @@ for the existing dataset and query performance documentation.
   22 application tables and 3,652,304 records. The combined SQL
   loading duration was 51.729 seconds, with a final database size
   of 636 MB. See data_loading_metrics.md for detailed results.
-- Clinician frontend integration and final team-wide verification
-  are separate from the completed backend verification.
+- The December 7 fixture is historical. See the [December 11 release verification](patient_portal_verification.md#measurement-validation-release--december-11-2026) for final frontend and hosted smoke coverage.
 
 ## 12. Implementation Files
 
@@ -484,8 +481,7 @@ for the existing dataset and query performance documentation.
 
 ## 13. Reproduction
 
-Use an isolated PostgreSQL database for installation and
-integration verification.
+Use an isolated PostgreSQL 18.7 database and the [verified local setup](../README.md#reproduce-locally) for installation and integration verification.
 
 Execute database/setup_database.sql using psql with
 ON_ERROR_STOP enabled.
@@ -704,7 +700,7 @@ Run from the repository root with the Python virtual environment active:
 
 ```bash
 DB_HOST=localhost \
-DB_PORT=5401 \
+DB_PORT=55444 \
 DB_NAME=vitanex_integration_test_lifecycle_v2 \
 DB_WORKER_USER=vitanex_worker \
 VITANEX_LOCAL_RESET_DEMO=false \
