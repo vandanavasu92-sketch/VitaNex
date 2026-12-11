@@ -206,3 +206,117 @@ Additional relation storage: 1.172 MiB (approximately 0.17%). These are PostgreS
 Local combined testing improved 17/23 queries; targeted Neon testing improved 8/8. Compare within each environment, not absolute timings across different PostgreSQL versions, hardware, identities and data distributions. Fixed stage order, cache warming and autoscaling can affect timings. Index names were extracted from saved plans; complete node-level and buffer comparisons were not independently reviewed for this report. The runner checked active RLS and limited patient-table isolation probes; this is not comprehensive occurrence-policy or cloud security regression coverage. No cloud worker, write, concurrency or end-to-end API timings are established by this experiment. Schema detection is structural rather than exact DDL certification; manual index validity and policy checks supplement it. The team's separate deployment checks and hosted application verification should be reported separately.
 
 Evidence directories (local, excluded from source control): `performance_results/neon_baseline_20261208T221747365512Z` and `performance_results/neon_optimized_20261208T222806063857Z`. Preserve measurements.csv, comparison.csv, validation.json, tables.csv and eight plan files per stage (comparison.csv is optimized only). Results in this section are transcribed from the supplied terminal outputs and validation JSON, not independently rerun. Coordinate branch cleanup after preserving evidence.
+
+## December 10, 2026 — final execution update
+
+This update supplements, rather than replaces, the December 8 experiments. The latest Neon experiment isolates the four selected indexes with R1 unchanged; the earlier combined experiment changed both indexes and RLS. No new RLS or trigger changes were made for the latest tests.
+
+### Local loading and scale
+
+The initial final loading run reported 207 configurations (23 queries × 3 scales × 3 index stages), 1,449 measured executions and equivalent results. These totals are from the earlier execution output; the full original plan archive is not available in this update. The subsequent loading/recovery evidence is separate. The supplied `loading.csv` contains the following wall-clock loader times (seconds); the two full-scale retained/original entries are reused from the prior run.
+
+| Patients | Constraint-retained | Original | Optimized | Vital readings |
+|---:|---:|---:|---:|---:|
+| 750 | 71.648 | 42.871 | 42.342 | 296,749 |
+| 1500 | 183.512 | 86.729 | 83.681 | 595,067 |
+| 3000 | 643.517 | 212.740 | 170.248 | 1,175,055 |
+
+Constraint-retained is not an index-free heap. The full-scale retained configuration had 49 indexes, original 53, optimized 57 (local; not Neon counts). The unusually slow clinical loading in the retained stage needs investigation; do not attribute the entire difference to indexes. Generation and ANALYZE are separate from loader wall time. The earlier independent full-scale loading run reported optimized loader wall time 200.652 s (core SQL 192.391 s, clinical SQL 4.988 s); the subsequent optimized run above is a different execution. Smaller scales in the earlier run were subsets, not independent full generation runs.
+
+Recovery archive `vitanex_recovery_e253215975.zip` confirms all seven expected recovery groups completed.
+
+| Patients | Total rows | Database MiB | Indexes |
+|---:|---:|---:|---:|
+| 750 | 918,941 | 187.266 | 57 |
+| 1500 | 1,843,603 | 364.399 | 57 |
+| 3000 | 3,637,572 | 707.602 | 57 |
+
+Scratch vital write medians (ms):
+
+| Variant | Insert | Update |
+|---|---:|---:|
+| heap | 7.389 | 5.995 |
+| single | 15.077 | 8.62 |
+| composite | 20.726 | 7.058 |
+
+Adherence query alternatives (Q0 current vs Q1 candidate, ms):
+
+| Scenario | Q0 | Q1 |
+|---|---:|---:|
+| PERF-10_all_vitals | 1496.975 | 1337.681 |
+| PERF-10_filtered_vital | 449.115 | 437.473 |
+| PERF-06_all_vitals | 8.844 | 8.744 |
+| PERF-06_filtered_vital | 1.459 | 1.041 |
+
+Result equivalence: 20/20 configurations. Candidate query rewrites are experimental, not claimed deployed. Recovery notification sensitivity: 192 read configurations and 24 write configurations. Scratch writes omit full application constraints and triggers. The recovery manifest explicitly marks policy before/after as not run and catalog source review as manual review required.
+
+### Neon index-only experiment
+
+Temporary `performance-benchmark` branch; PostgreSQL 18.7; API role context, patient 274 and clinician 34. Optimized stage ran first, then only the four indexes were removed and the baseline stage executed. The owner restored the indexes; SQL Editor count returned 52 (48 during baseline). Production was not targeted. Seven measured runs per query per stage, 112 total. Both archives have matching SQL hashes, identities, occurrence policy, returned row counts and result digests for all eight cases. The baseline structural label `mixed_or_unknown` reflects the retained optimized occurrence policy.
+
+| Query | Workload | Rows | 48 indexes ms | 52 indexes ms | Reduction % | Baseline buffer hits | Optimized buffer hits |
+|---|---|---:|---:|---:|---:|---:|---:|
+| PERF-03 | Patient notifications | 16 | 1.564 | 0.384 | 75.45 | 598 | 50 |
+| PERF-04 | Clinician notifications | 100 | 3.635 | 2.314 | 36.34 | 1222 | 688 |
+| PERF-06 | Patient adherence | 1 | 4.916 | 4.940 | -0.49 | 2987 | 2987 |
+| PERF-07 | Occurrence history | 50 | 1.901 | 2.008 | -5.63 | 931 | 931 |
+| PERF-10 | Clinician adherence | 1 | 344.265 | 338.687 | 1.62 | 195729 | 195729 |
+| PERF-11 | Clinician alert rules | 100 | 101.843 | 40.542 | 60.19 | 49011 | 10390 |
+| PERF-12 | Filtered alert rules | 1 | 12.348 | 0.323 | 97.38 | 6271 | 65 |
+| PERF-17 | Overdue follow-ups | 1 | 0.181 | 0.092 | 49.17 | 23 | 3 |
+
+Plan evidence (index names found across saved measured plans):
+
+| Query | Baseline indexes | Optimized indexes |
+|---|---|---|
+| PERF-03 | alert_pkey; follow_up_pkey; monitoring_plan_pkey; monitoring_schedule_pkey; scheduled_reading_occurrence_pkey | alert_pkey; follow_up_pkey; idx_notification_patient_delivered; monitoring_plan_pkey; monitoring_schedule_pkey; scheduled_reading_occurrence_pkey |
+| PERF-04 | alert_pkey; follow_up_pkey; monitoring_plan_pkey; monitoring_schedule_pkey; patient_pkey; scheduled_reading_occurrence_pkey | alert_pkey; follow_up_pkey; idx_notification_clinician_delivered; monitoring_plan_pkey; monitoring_schedule_pkey; patient_pkey; scheduled_reading_occurrence_pkey |
+| PERF-06 | monitoring_schedule_pkey; monitoring_schedule_plan_id_vital_type_id_scheduled_time_key; uq_occurrence_slot | monitoring_schedule_pkey; monitoring_schedule_plan_id_vital_type_id_scheduled_time_key; uq_occurrence_slot |
+| PERF-07 | idx_occurrence_schedule_due; monitoring_schedule_plan_id_vital_type_id_scheduled_time_key | idx_occurrence_schedule_due; monitoring_schedule_plan_id_vital_type_id_scheduled_time_key |
+| PERF-10 | monitoring_schedule_pkey; monitoring_schedule_plan_id_vital_type_id_scheduled_time_key; patient_pkey; uq_occurrence_slot | monitoring_schedule_pkey; monitoring_schedule_plan_id_vital_type_id_scheduled_time_key; patient_pkey; uq_occurrence_slot |
+| PERF-11 | monitoring_plan_pkey; patient_pkey | idx_alert_rule_plan; patient_pkey |
+| PERF-12 | monitoring_plan_pkey; patient_pkey | idx_alert_rule_plan; patient_pkey |
+| PERF-17 | None reported | idx_followup_patient_open |
+
+Six of eight queries improved; five targeted queries show substantial buffer reductions. The other three retain identical median buffer hits. All median shared reads were zero (warm-cache evidence). Clinician adherence remains the largest measured cost. These are server execution times, not API latency. Stage order, cache and variable compute are limitations.
+
+### Exact Neon table counts and storage (after restoration)
+
+SQL Editor results supplied by the team; MiB, rounded per table.
+
+| Table | Rows | Table MiB | Index MiB | Total MiB |
+|---|---:|---:|---:|---:|
+| alert | 3,000 | 0.781 | 0.359 | 1.141 |
+| alert_evidence | 4,800 | 0.711 | 0.398 | 1.109 |
+| alert_rule | 7,200 | 0.742 | 0.266 | 1.008 |
+| alert_status_history | 6,720 | 0.711 | 0.164 | 0.875 |
+| blood_pressure_detail | 106,020 | 4.648 | 2.281 | 6.930 |
+| clinical_note | 900 | 0.195 | 0.039 | 0.234 |
+| clinical_review | 1,200 | 0.172 | 0.047 | 0.219 |
+| clinician | 60 | 0.016 | 0.031 | 0.047 |
+| device | 7,200 | 2.039 | 1.344 | 3.383 |
+| device_status_history | 14,400 | 1.094 | 0.906 | 2.000 |
+| follow_up | 1,200 | 0.219 | 0.109 | 0.328 |
+| monitoring_plan | 3,000 | 0.352 | 0.148 | 0.500 |
+| monitoring_schedule | 23,450 | 2.586 | 1.539 | 4.125 |
+| notification | 12,600 | 4.367 | 2.453 | 6.820 |
+| patient | 3,000 | 0.383 | 0.297 | 0.680 |
+| reading_context | 945,345 | 63.789 | 57.086 | 120.875 |
+| scheduled_reading_occurrence | 1,236,900 | 125.648 | 179.469 | 305.117 |
+| sleep_session | 44,175 | 3.305 | 0.961 | 4.266 |
+| step_aggregate | 53,010 | 3.594 | 1.148 | 4.742 |
+| user_account | 3,060 | 0.453 | 0.484 | 0.938 |
+| vital_reading | 1,175,055 | 115.398 | 124.359 | 239.758 |
+| vital_type | 9 | 0.016 | 0.031 | 0.047 |
+
+Exact total rows: 3,652,304. Aggregate SQL output: 22 tables, 52 indexes, table storage 331.219 MiB, index storage 373.922 MiB, total relation storage 705.141 MiB, database size 713.984 MiB. Original Neon load duration was not measured; use clearly labeled local load timings.
+
+### Presentation and project page
+
+- Scale: 1,175,055 vital readings and 1,236,900 scheduled occurrences; 3,000 patients.
+- Index-only results: filtered alert rules 12.348 → 0.323 ms; patient notifications 1.564 → 0.384 ms; six of eight improved.
+- Earlier combined local experiment: 17/23 improved; distinguish RLS from index effects.
+- Retain the four selected indexes; avoid blanket indexing because of write and storage costs.
+- Cite the saved plans and timings on the project page; no separate raw archive submission is explicitly required.
+
+Evidence: `neon_baseline_results.zip`, `neon_benchmark_results.zip`, `loading.csv`, `vitanex_recovery_e253215975.zip`, and team SQL Editor outputs. Latest Neon archives were inspected for this update; no live database was accessed. Exact correspondence of every local benchmark SQL to the final integrated backend remains unverified. No additional full benchmark is recommended solely for documentation.
